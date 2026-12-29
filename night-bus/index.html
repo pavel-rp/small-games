@@ -1,0 +1,1987 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>All Present</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #05070f; overflow: hidden; touch-action: none; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: block; cursor: pointer;
+           -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; outline: none; }
+  #turn { display: none; position: fixed; inset: 0; background: #05070f; color: #e9dfc4; font: 20px/1.4 monospace;
+          align-items: center; justify-content: center; text-align: center; padding: 24px; }
+  @media (orientation: portrait) and (max-width: 600px) { #turn { display: flex; } }
+</style>
+</head>
+<body>
+<canvas id="c" width="320" height="180" tabindex="0" aria-label="All Present, a game. You count children on a night bus."></canvas>
+<div id="turn">Please turn your phone sideways.</div>
+<script type="module">
+// ---- src/rules.js
+const __rules = (() => {
+// All Present — rules. Pure logic, no drawing. The game and the solver (tools/solve.mjs) both import this file.
+//
+// The bus: 6 rows x 4 seats. Seat s = row*4 + col. col 0 window, 1 aisle | 2 aisle, 3 window.
+// A bench is two seats side by side: s and s^1.
+// 24 children sit on the bus. 23 are real. One (run.extra) was not there this morning.
+//
+// What a child says when asked "Who did you sit beside this morning?":
+//   real child, not sharing a bench with the extra  -> the truth (its morning bench-mate, or "by myself")
+//   real child sharing a bench with the extra now   -> the extra's name (its memory bends)
+//   the extra                                       -> whoever shares its bench now, or "by myself"
+// What the window shows: a real child asleep in a window seat fogs the glass. The extra never does.
+// What the stop shows: one grown-up waits for each real child who lives there.
+
+const ROWS = 6, COLS = 4, SEATS = 24, KIDS = 24, STOPS = 4;
+const ALONE = -1;
+const mateSeat = s => s ^ 1;
+const isWindow = s => (s % 4 === 0 || s % 4 === 3);
+
+function mulberry32(a) {
+  a >>>= 0;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function shuffle(arr, r) {
+  for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+  return arr;
+}
+
+// ---------- live state helpers ----------
+// state.seat[c] = seat index, or -1 when the child has left the bus.
+function childAt(state, s) { for (let c = 0; c < KIDS; c++) if (state.seat[c] === s) return c; return -1; }
+function mateOf(state, c) { const s = state.seat[c]; return s < 0 ? -1 : childAt(state, mateSeat(s)); }
+function onBus(state) { const a = []; for (let c = 0; c < KIDS; c++) if (state.seat[c] >= 0) a.push(c); return a; }
+
+// What child c answers right now. Returns a child id or ALONE.
+function statement(run, state, c) {
+  const m = mateOf(state, c);
+  if (c === run.extra) return m >= 0 ? m : ALONE;
+  if (m === run.extra) return run.extra;
+  return run.partner[c];
+}
+function fogs(run, state, c, leg) {
+  return c !== run.extra && state.seat[c] >= 0 && isWindow(state.seat[c]) && run.asleep[leg][c];
+}
+function leaversAt(run, state, stop) { return onBus(state).filter(c => run.stop[c] === stop); }
+function grownUpsAt(run, state, stop) { return leaversAt(run, state, stop).filter(c => c !== run.extra).length; }
+
+// ---------- the notebook: everything the teacher has seen ----------
+// fog: children seen asleep at a window with breath on the glass. dry: seen asleep at a window with clear glass.
+function newLog() { return { said: [], fog: new Set(), dry: new Set(), stops: [] }; }
+function logAsk(log, run, state, c, leg) {
+  const o = { leg, c, mate: mateOf(state, c), said: statement(run, state, c) };
+  log.said.push(o);
+  return o;
+}
+function logFog(log, run, state, leg) {
+  for (const c of onBus(state)) {
+    if (fogs(run, state, c, leg)) log.fog.add(c);
+    else if (isWindow(state.seat[c]) && run.asleep[leg][c]) log.dry.add(c);     // asleep at a window, and the glass stays clear
+  }
+}
+function logStop(log, run, state, stop) {
+  log.stops.push({ stop, leavers: leaversAt(run, state, stop), grownUps: grownUpsAt(run, state, stop) });
+}
+
+// ---------- the solver ----------
+// Is "x is the extra child" possible, given everything in the log?
+// It is possible when some morning seating of the other 23 (11 benches of two and one child alone) explains every answer.
+// opts.stops: also use the count of grown-ups at each stop.  opts.meta: also use "the extra never lives at stop 1 or 2".
+// opts.noFog: do not use the breath on the windows.
+function consistent(x, log, run, opts = {}) {
+  if (!opts.noFog && log.fog.has(x)) return false;
+  if (!opts.noFog && log.dry && log.dry.size && !log.dry.has(x)) return false;   // clear glass beside a sleeper points at that child alone
+  if (opts.meta && run.stop[x] <= 2) return false;
+  if (opts.stops) for (const st of log.stops) {
+    const real = st.leavers.length - (st.leavers.includes(x) ? 1 : 0);
+    if (real !== st.grownUps) return false;
+  }
+  const T = new Map();
+  for (const o of log.said) {
+    if (o.c === x) { if (o.said !== (o.mate >= 0 ? o.mate : ALONE)) return false; continue; }
+    if (o.mate === x) { if (o.said !== x) return false; continue; }
+    if (o.said === x || o.said === o.c) return false;       // a true memory cannot hold the extra
+    if (T.has(o.c) && T.get(o.c) !== o.said) return false;   // a true memory does not change
+    T.set(o.c, o.said);
+  }
+  let alone = 0; const namedBy = new Map();
+  for (const [c, p] of T) {
+    if (p === ALONE) { alone++; continue; }
+    if (T.has(p) && T.get(p) !== c) return false;            // benches are mutual
+    if (namedBy.has(p) && namedBy.get(p) !== c) return false;
+    namedBy.set(p, c);
+  }
+  if (alone > 1) return false;                               // only one child sat alone
+  // The rest can always be completed: 23 is odd, pairs are even, so one child is left to sit alone.
+  return true;
+}
+function candidates(log, run, opts = {}) {
+  const out = [];
+  for (let x = 0; x < KIDS; x++) if (consistent(x, log, run, opts)) out.push(x);
+  return out;
+}
+
+// ---------- the reference strategy, used by the generator and by tools/solve.mjs ----------
+// "Ask everyone who is awake on every leg, look at the windows, never move anyone,
+//  let every real child off at their stop." It is the laziest fair way to play.
+function passiveTrace(run) {
+  const state = { seat: run.seat0.slice() };
+  const log = newLog();
+  const legs = [];
+  for (let leg = 1; leg <= STOPS; leg++) {
+    for (const c of onBus(state)) if (!run.asleep[leg][c]) logAsk(log, run, state, c, leg);
+    logFog(log, run, state, leg);
+    const answers = candidates(log, run, { noFog: true });  // answers only
+    const plain = candidates(log, run, {});                 // answers and windows
+    for (const c of leaversAt(run, state, leg)) if (run.asleep[leg][c] && c !== run.extra) logAsk(log, run, state, c, leg);  // woken at the stop
+    logStop(log, run, state, leg);
+    const full = candidates(log, run, { stops: true, meta: true });  // everything, even knowing how runs are made
+    legs.push({ leg, answers, plain, full });
+    for (const c of leaversAt(run, state, leg)) if (c !== run.extra) state.seat[c] = -1;
+  }
+  return legs;
+}
+function fairness(run) {
+  const legs = passiveTrace(run);
+  const decide = STOPS - 1;                                  // must be known when the bus reaches stop 3, from answers alone
+  const at = legs[decide - 1].answers;
+  let firstUnique = 0;
+  for (const l of legs) if (!firstUnique && l.answers.length === 1) firstUnique = l.leg;
+  return {
+    ok: legs[0].full.length >= 3 && at.length === 1 && at[0] === run.extra,
+    candAtStop1: legs[0].full.length, candAtStop1Plain: legs[0].plain.length,
+    firstUnique, decide, legs,
+  };
+}
+
+// ---------- the generator ----------
+function build(r) {
+  const extra = Math.floor(r() * KIDS);
+  const real = []; for (let c = 0; c < KIDS; c++) if (c !== extra) real.push(c);
+  // morning benches: 11 pairs and one child alone
+  const order = shuffle(real.slice(), r);
+  const partner = new Array(KIDS).fill(-2);
+  partner[order[0]] = ALONE;
+  const pairs = [];
+  for (let i = 1; i < order.length; i += 2) { partner[order[i]] = order[i + 1]; partner[order[i + 1]] = order[i]; pairs.push([order[i], order[i + 1]]); }
+  // stops: six names at each stop on the list; the extra's name is at stop 3 or 4
+  const stop = new Array(KIDS).fill(0);
+  stop[extra] = 3 + Math.floor(r() * 2);
+  const slots = [];
+  for (let s = 1; s <= STOPS; s++) for (let i = 0; i < (s === stop[extra] ? 5 : 6); i++) slots.push(s);
+  shuffle(slots, r);
+  shuffle(real.slice(), r).forEach((c, i) => { stop[c] = slots[i]; });
+  // tonight's seats: some morning pairs still sit together, the rest are mixed up
+  const benches = shuffle([...Array(12).keys()], r);
+  const seat0 = new Array(KIDS).fill(-1);
+  const together = 3 + Math.floor(r() * 3);
+  shuffle(pairs, r);
+  let b = 0;
+  const placed = new Set();
+  for (let i = 0; i < together; i++) {
+    const [p, q] = r() < 0.5 ? pairs[i] : [pairs[i][1], pairs[i][0]];
+    seat0[p] = benches[b] * 2; seat0[q] = benches[b] * 2 + 1; b++; placed.add(p); placed.add(q);
+  }
+  const rest = shuffle([...Array(KIDS).keys()].filter(c => !placed.has(c)), r);
+  const free = []; for (; b < 12; b++) free.push(benches[b] * 2, benches[b] * 2 + 1);
+  rest.forEach((c, i) => { seat0[c] = free[i]; });
+  // who sleeps on which leg (index 1..4). Sleep is sticky: a sleeping child mostly stays asleep.
+  const asleep = [null];
+  const p0 = [0, 0.34, 0.3, 0.3, 0.25];
+  for (let leg = 1; leg <= STOPS; leg++) {
+    const row = new Array(KIDS).fill(false);
+    for (let c = 0; c < KIDS; c++) {
+      const was = leg > 1 && asleep[leg - 1][c];
+      row[c] = r() < (leg === 1 ? p0[1] : was ? 0.55 : p0[leg] * 0.6);
+    }
+    asleep.push(row);
+  }
+  asleep[stop[extra]][extra] = false;   // the extra is awake when its own stop comes: nothing is given away by waking it, and it cannot be kept by accident
+  // before the first stop the extra never sleeps beside a window: clear glass there would name it at once
+  if (isWindow(seat0[extra])) asleep[1][extra] = false;
+  // the child whose bench-mate now sits with the extra sleeps through the first leg
+  const mate = seat0.indexOf(mateSeat(seat0[extra]));
+  if (partner[mate] >= 0) asleep[1][partner[mate]] = true;
+  return { extra, partner, stop, seat0, asleep };
+}
+
+function generate(seed) {
+  for (let attempt = 0; attempt < 4000; attempt++) {
+    const run = build(mulberry32((seed >>> 0) * 7919 + attempt * 104729 + 17));
+    const f = fairness(run);
+    if (f.ok) { run.seed = seed; run.attempt = attempt; run.fair = { candAtStop1: f.candAtStop1, firstUnique: f.firstUnique }; return run; }
+  }
+  throw new Error('no fair run for seed ' + seed);
+}
+
+return { ALONE, COLS, KIDS, ROWS, SEATS, STOPS, candidates, childAt, consistent, fairness, fogs, generate, grownUpsAt, isWindow, leaversAt, logAsk, logFog, logStop, mateOf, mateSeat, mulberry32, newLog, onBus, passiveTrace, statement };
+})();
+
+// ---- src/font.js
+const __font = (() => {
+// Hand-made proportional pixel font.
+// 9 rows per glyph: rows 0-6 are the body (cap height 7, x-height 5 = rows 2-6), rows 7-8 are for descenders.
+// Each row is a string of '0'/'1'; all rows of one glyph have the same length = glyph width.
+const FONT_H = 9;
+const GLYPHS = {
+  ' ': ['000','000','000','000','000','000','000','000','000'],
+  'A': ['01110','10001','10001','11111','10001','10001','10001','00000','00000'],
+  'B': ['11110','10001','10001','11110','10001','10001','11110','00000','00000'],
+  'C': ['01110','10001','10000','10000','10000','10001','01110','00000','00000'],
+  'D': ['11110','10001','10001','10001','10001','10001','11110','00000','00000'],
+  'E': ['11111','10000','10000','11110','10000','10000','11111','00000','00000'],
+  'F': ['11111','10000','10000','11110','10000','10000','10000','00000','00000'],
+  'G': ['01110','10001','10000','10111','10001','10001','01111','00000','00000'],
+  'H': ['10001','10001','10001','11111','10001','10001','10001','00000','00000'],
+  'I': ['111','010','010','010','010','010','111','000','000'],
+  'J': ['00111','00010','00010','00010','00010','10010','01100','00000','00000'],
+  'K': ['10001','10010','10100','11000','10100','10010','10001','00000','00000'],
+  'L': ['10000','10000','10000','10000','10000','10000','11111','00000','00000'],
+  'M': ['10001','11011','10101','10101','10001','10001','10001','00000','00000'],
+  'N': ['10001','10001','11001','10101','10011','10001','10001','00000','00000'],
+  'O': ['01110','10001','10001','10001','10001','10001','01110','00000','00000'],
+  'P': ['11110','10001','10001','11110','10000','10000','10000','00000','00000'],
+  'Q': ['01110','10001','10001','10001','10101','10010','01101','00000','00000'],
+  'R': ['11110','10001','10001','11110','10100','10010','10001','00000','00000'],
+  'S': ['01111','10000','10000','01110','00001','00001','11110','00000','00000'],
+  'T': ['11111','00100','00100','00100','00100','00100','00100','00000','00000'],
+  'U': ['10001','10001','10001','10001','10001','10001','01110','00000','00000'],
+  'V': ['10001','10001','10001','01010','01010','01010','00100','00000','00000'],
+  'W': ['10001','10001','10001','10101','10101','10101','01010','00000','00000'],
+  'X': ['10001','10001','01010','00100','01010','10001','10001','00000','00000'],
+  'Y': ['10001','10001','01010','00100','00100','00100','00100','00000','00000'],
+  'Z': ['11111','00001','00010','00100','01000','10000','11111','00000','00000'],
+  'a': ['00000','00000','01110','00001','01111','10001','01111','00000','00000'],
+  '\uE001': ['0000','0000','0110','0001','0111','1001','0111','0000','0000'],      // narrow a and e, for the name plates under the seats
+  '\uE002': ['0000','0000','0110','1001','1111','1000','0110','0000','0000'],
+  'b': ['10000','10000','10110','11001','10001','10001','11110','00000','00000'],
+  'c': ['0000','0000','0111','1000','1000','1000','0111','0000','0000'],
+  'd': ['00001','00001','01101','10011','10001','10001','01111','00000','00000'],
+  'e': ['00000','00000','01110','10001','11111','10000','01110','00000','00000'],
+  'f': ['0011','0100','1111','0100','0100','0100','0100','0000','0000'],
+  'g': ['00000','00000','01111','10001','10001','10001','01111','00001','01110'],
+  'h': ['10000','10000','10110','11001','10001','10001','10001','00000','00000'],
+  'i': ['1','0','1','1','1','1','1','0','0'],
+  'j': ['001','000','001','001','001','001','001','101','010'],
+  'k': ['1000','1000','1001','1010','1100','1010','1001','0000','0000'],
+  'l': ['10','10','10','10','10','10','01','00','00'],
+  'm': ['00000','00000','11010','10101','10101','10101','10101','00000','00000'],
+  'n': ['00000','00000','10110','11001','10001','10001','10001','00000','00000'],
+  'o': ['00000','00000','01110','10001','10001','10001','01110','00000','00000'],
+  'p': ['00000','00000','11110','10001','10001','10001','11110','10000','10000'],
+  'q': ['00000','00000','01111','10001','10001','10001','01111','00001','00001'],
+  'r': ['0000','0000','1011','1100','1000','1000','1000','0000','0000'],
+  's': ['0000','0000','0111','1000','0110','0001','1110','0000','0000'],
+  't': ['0100','0100','1111','0100','0100','0100','0011','0000','0000'],
+  'u': ['00000','00000','10001','10001','10001','10011','01101','00000','00000'],
+  'v': ['00000','00000','10001','10001','10001','01010','00100','00000','00000'],
+  'w': ['00000','00000','10001','10001','10101','10101','01010','00000','00000'],
+  'x': ['00000','00000','10001','01010','00100','01010','10001','00000','00000'],
+  'y': ['00000','00000','10001','10001','10001','10001','01111','00001','01110'],
+  'z': ['00000','00000','11111','00010','00100','01000','11111','00000','00000'],
+  '0': ['01110','10001','10011','10101','11001','10001','01110','00000','00000'],
+  '1': ['00100','01100','00100','00100','00100','00100','11111','00000','00000'],
+  '2': ['01110','10001','00001','00010','00100','01000','11111','00000','00000'],
+  '3': ['11111','00010','00100','00010','00001','10001','01110','00000','00000'],
+  '4': ['00010','00110','01010','10010','11111','00010','00010','00000','00000'],
+  '5': ['11111','10000','11110','00001','00001','10001','01110','00000','00000'],
+  '6': ['00110','01000','10000','11110','10001','10001','01110','00000','00000'],
+  '7': ['11111','00001','00010','00100','01000','01000','01000','00000','00000'],
+  '8': ['01110','10001','10001','01110','10001','10001','01110','00000','00000'],
+  '9': ['01110','10001','10001','01111','00001','00010','01100','00000','00000'],
+  '.': ['0','0','0','0','0','0','1','0','0'],
+  ',': ['00','00','00','00','00','00','01','01','10'],
+  '!': ['1','1','1','1','1','0','1','0','0'],
+  '?': ['01110','10001','00001','00010','00100','00000','00100','00000','00000'],
+  "'": ['1','1','0','0','0','0','0','0','0'],
+  '’': ['1','1','0','0','0','0','0','0','0'],
+  '"': ['101','101','000','000','000','000','000','000','000'],
+  '“': ['101','101','000','000','000','000','000','000','000'],
+  '”': ['101','101','000','000','000','000','000','000','000'],
+  ':': ['0','0','0','1','0','0','1','0','0'],
+  ';': ['00','00','00','01','00','00','01','01','10'],
+  '-': ['000','000','000','000','111','000','000','000','000'],
+  '+': ['00000','00000','00100','00100','11111','00100','00100','00000','00000'],
+  '=': ['0000','0000','0000','1111','0000','1111','0000','0000','0000'],
+  '/': ['00001','00001','00010','00100','01000','10000','10000','00000','00000'],
+  '(': ['01','10','10','10','10','10','01','00','00'],
+  ')': ['10','01','01','01','01','01','10','00','00'],
+  '[': ['11','10','10','10','10','10','11','00','00'],
+  ']': ['11','01','01','01','01','01','11','00','00'],
+  '<': ['0001','0010','0100','1000','0100','0010','0001','0000','0000'],
+  '>': ['1000','0100','0010','0001','0010','0100','1000','0000','0000'],
+  '*': ['00000','00100','10101','01110','10101','00100','00000','00000','00000'],
+  '#': ['01010','01010','11111','01010','11111','01010','01010','00000','00000'],
+  '%': ['11001','11001','00010','00100','01000','10011','10011','00000','00000'],
+  '&': ['01100','10010','10100','01000','10101','10010','01101','00000','00000'],
+  '_': ['00000','00000','00000','00000','00000','00000','00000','11111','00000'],
+  '@': ['011110','100001','101101','101011','101110','100000','011110','000000','000000'],
+  '…': ['00000','00000','00000','00000','00000','00000','10101','00000','00000'],
+  '—': ['00000','00000','00000','00000','11111','00000','00000','00000','00000'],
+  '×': ['00000','00000','10001','01010','00100','01010','10001','00000','00000'],
+  '♪': ['00100','00110','00101','00100','00100','11100','11000','00000','00000'],
+  '→': ['00000','00000','00100','00010','11111','00010','00100','00000','00000'],
+  '←': ['00000','00000','00100','01000','11111','01000','00100','00000','00000'],
+  '↑': ['00100','01110','10101','00100','00100','00100','00100','00000','00000'],
+  '↓': ['00100','00100','00100','00100','10101','01110','00100','00000','00000'],
+  '♥': ['00000','01010','11111','11111','01110','00100','00000','00000','00000'],
+  '✓': ['00000','00001','00001','00010','10010','10100','01000','00000','00000'],
+  '✗': ['10001','11011','01110','00100','01110','11011','10001','00000','00000'],
+};
+
+return { FONT_H, GLYPHS };
+})();
+
+// ---- src/cast.js
+const __cast = (() => {
+// The 24 children. Same faces and voices in every run; which one is the extra changes.
+// look: skin 0-3, hair colour 0-4 (black, dark brown, brown, blond, red), style, extras.
+// say: what follows "Beside X." when asked about the morning.  sleep: what you see when they sleep.
+// here: what they say at the first count.  bye: what they say at their stop.
+const CAST = [
+  { name: 'Ada',   look: { skin: 0, hair: 1, style: 'long',   glasses: 1, shirt: 17 }, here: 'Here.',            say: 'I read two pages out loud. The shark part.', sleep: 'She fell asleep on the shark page.', bye: 'Goodnight. Thank you for the trip.' },
+  { name: 'Ben',   look: { skin: 1, hair: 2, style: 'short',  gap: 1, shirt: 16 },     here: 'HERE!',            say: 'We shared my crisps. Mostly I shared.',     sleep: 'You can still smell the crisps.', bye: 'Bye! My dad has chips!' },
+  { name: 'Caro',  look: { skin: 0, hair: 3, style: 'pigtails', shirt: 22 },           here: 'Present. Like always.', say: 'I counted 41 cows. Nobody helped.',      sleep: 'She sleeps sitting up very straight.', bye: 'I counted the stops. This is mine.' },
+  { name: 'Dev',   look: { skin: 2, hair: 0, style: 'short',  hood: 1, shirt: 21 },    here: 'Mm.',              say: 'I think. I was asleep then too.',           sleep: 'He fell asleep as soon as he sat down.', bye: 'Is it morning?' },
+  { name: 'Edie',  look: { skin: 0, hair: 4, style: 'bob',    freckles: 1, shirt: 18 }, here: 'Here, please.', say: 'We did not talk. It was nice.',        sleep: 'She sleeps without a sound.', bye: 'Bye, Teacher.' },
+  { name: 'Finn',  look: { skin: 0, hair: 4, style: 'spiky',  freckles: 1, shirt: 19 }, here: 'Absent! No. Here.', say: 'I told the bus joke. Nobody laughed.',     sleep: 'He tells a joke in his sleep. Quietly.', bye: 'This is my stop. Bus stop. Get it?' },
+  { name: 'Gus',   look: { skin: 1, hair: 2, style: 'buzz',   shirt: 21 },             here: 'Here. I feel fine.', say: 'I felt sick. I looked at the road.',        sleep: 'His stomach is quiet now. So is he.', bye: 'I did not throw up. Not once.' },
+  { name: 'Hana',  look: { skin: 1, hair: 0, style: 'pigtails', shirt: 20 },             here: 'Here.',            say: 'I drew us both on the window.',             sleep: 'She drew until her eyes closed.', bye: 'I drew you on the window. Look later.' },
+  { name: 'Ivo',   look: { skin: 0, hair: 2, style: 'short',  cap: 1, shirt: 18 },     here: 'Here. Like a T-rex.', say: 'I said all the dinosaurs. In order.',     sleep: 'He got as far as the stegosaurus.', bye: 'The big one was a real bone. I asked.' },
+  { name: 'Jun',   look: { skin: 1, hair: 0, style: 'bowl',   shirt: 17 },             here: '...here.',         say: 'I made a paper boat from the ticket.',      sleep: 'He folded the ticket into a boat. Then he slept.', bye: 'This boat is for you.' },
+  { name: 'Kit',   look: { skin: 2, hair: 1, style: 'curly',  shirt: 19 },             here: 'Here! My hands are sticky.', say: 'There was jam. There is still jam.', sleep: 'He still smells of jam.', bye: 'Do not touch the door. Jam.' },
+  { name: 'Lena',  look: { skin: 0, hair: 3, style: 'long',   band: 1, shirt: 20 },    here: 'Hm-hm. Oh. Here.', say: 'We sang the whale song. Three times.', sleep: 'She hums a little, even now.', bye: 'I will sing it for my mum.' },
+  { name: 'Milo',  look: { skin: 3, hair: 0, style: 'buzz',   plaster: 1, shirt: 16 }, here: 'Here. Look, a plaster.', say: 'I showed my plaster. It is a good one.', sleep: 'His plaster is still on. He checked.', bye: 'It did not even hurt.' },
+  { name: 'Nia',   look: { skin: 3, hair: 0, style: 'puffs',  shirt: 22 },             here: 'Here-here-here!',  say: 'We laughed so much I got hiccups.',         sleep: 'She laughs once, asleep.', bye: 'Best day! Second best. Best.' },
+  { name: 'Otto',  look: { skin: 0, hair: 3, style: 'spiky',  shirt: 21 },             here: 'Here. My shoe is gone.', say: 'I had two shoes then.',                 sleep: 'He asked about the shoe. Then he slept.', bye: 'Mum will ask about the shoe.' },
+  { name: 'Pip',   look: { skin: 1, hair: 2, style: 'short',  beanie: 1, shirt: 19 },  here: 'Here! Down here!', say: 'I could not see out. I am too small.',      sleep: 'He was asleep before you finished his name.', bye: 'I can jump the step. Watch.' },
+  { name: 'Quin', look: { skin: 2, hair: 1, style: 'pony',   band: 1, shirt: 16 },    here: 'Here. Can we run?', say: 'We raced to the bus. I won.',              sleep: 'She ran all day. Now she sleeps.', bye: 'Race you to the door!' },
+  { name: 'Rosa',  look: { skin: 2, hair: 0, style: 'braids', shirt: 18 },             here: 'Here. Otto is here too.', say: 'I held the lunch money for both of us.', sleep: 'She said goodnight to everyone first.', bye: 'Did everyone get a goodnight?' },
+  { name: 'Sam',   look: { skin: 0, hair: 2, style: 'curly',  glasses: 1, shirt: 23 }, here: 'Here. Why do we count?', say: 'I asked why whales are not fish.',      sleep: 'He fell asleep in the middle of a question.', bye: 'Why is rain louder at night?' },
+  { name: 'Tess',  look: { skin: 1, hair: 3, style: 'fringe', shirt: 17 },     here: 'Here. My tooth moves.', say: 'My tooth nearly came out. Nearly.',      sleep: 'She dreams about her tooth, you think.', bye: 'If it falls out I will tell you first.' },
+  { name: 'Uma',   look: { skin: 3, hair: 0, style: 'long',   shirt: 21 },             here: 'Here. I think.',    say: 'I slept. It was a good sleep.',             sleep: 'She can sleep anywhere. She does.', bye: 'Goodnight. I mean it.' },
+  { name: 'Vik',   look: { skin: 2, hair: 0, style: 'spiky',  shirt: 23 },             here: 'Yeah.',            say: 'It was boring. The whale was okay.',        sleep: 'He said sleeping is boring. Then he slept.', bye: 'It was okay. The trip. It was okay.' },
+  { name: 'Wren',  look: { skin: 0, hair: 1, style: 'bun',    shirt: 22 },             here: 'Here. I found a stone.', say: 'I showed my stones. All nine.',         sleep: 'Her pocket rattles when the bus turns.', bye: 'You can keep the grey one.' },
+  { name: 'Zoe',   look: { skin: 1, hair: 4, style: 'braids', scarf: 1, shirt: 20 },   here: 'Here. It is cold.', say: 'We shared one scarf. It is long.',         sleep: 'Her scarf is wound round twice.', bye: 'It is cold outside. I knew it.' },
+];
+const STOPNAMES = ['School', 'Mill Lane', 'Church Road', 'Orchard', 'Last Houses'];
+
+return { CAST, STOPNAMES };
+})();
+
+// ---- src/audio.js
+const __audio = (() => {
+// audio.js: all sound for "All Present", synthesised with the Web Audio API.
+//
+// Routing:  continuous layers -> bed -> limiter -> master -> speakers
+//           one-shots         -> sfx -> limiter
+// Every source is mono, with no panners, so both channels get the same signal.
+// silence() ducks only `bed`; one-shots stay audible over the quiet.
+
+const FLOOR = 0.0001;            // exponential ramps may not touch zero
+const LEVEL = 0.7;               // master; offsets the compressor's make-up gain
+const RAMP = 0.3;                // time constant for scene changes (about 1 s)
+const LOOKAHEAD = 0.25;          // seconds scheduled ahead by the 100 ms tick
+const BREATH = 60 / 14;          // one sleeping breath, seconds
+
+// The child's tune: [frequency Hz, duration s]
+const TUNE = [[392, 0.7], [440, 0.6], [523.25, 1.1], [440, 0.6], [392, 0.8], [329.63, 1.6]];
+// Music box: A minor pentatonic, semitones above A4
+const SCALE = [0, 3, 5, 7, 10, 12, 15, 17];
+
+const clamp = (v, lo, hi, fallback = lo) => {
+  const x = Number(v);
+  return Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : fallback;
+};
+const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+
+function createAudio() {
+  const scene = { engine: 0, rain: 0, indicator: false, hum: false, breathing: 0, lamp: 0 };
+  const next = { indicator: 0, hum: 0, breath: 0, drop: 0 };
+  let ctx = null, n = null, scheduler = null, muted = false, failed = false, warned = false;
+  let tock = false, humStep = 0;
+
+  // Sound must never break the game: report the first problem and carry on.
+  function safe(fn) {
+    try { fn(); } catch (err) {
+      audio.lastError = err;
+      if (!warned) { warned = true; console.warn('audio:', err); }
+    }
+  }
+
+  // ---------- node helpers ----------
+
+  function gain(value, ...outs) {
+    const g = ctx.createGain();
+    g.gain.value = value;
+    outs.forEach((o) => g.connect(o));
+    return g;
+  }
+
+  function filter(type, freq, q, out) {
+    const f = ctx.createBiquadFilter();
+    f.type = type;
+    f.frequency.value = freq;
+    f.Q.value = q;
+    f.connect(out);
+    return f;
+  }
+
+  function osc(type, freq, out, t = ctx.currentTime) {
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.value = freq;
+    o.connect(out);
+    o.start(t);
+    return o;
+  }
+
+  function loop(buffer, out, t = ctx.currentTime, offset = 0) {
+    const s = ctx.createBufferSource();
+    s.buffer = buffer;
+    s.loop = true;
+    s.connect(out);
+    s.start(t, offset);
+    return s;
+  }
+
+  function noiseBuffer(seconds, brown) {
+    const len = Math.floor(ctx.sampleRate * seconds);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; }
+      else d[i] = w;
+    }
+    if (brown) { // make the loop seam meet, so it cannot thump
+      const drift = d[len - 1] - d[0];
+      for (let i = 0; i < len; i++) d[i] -= drift * (i / (len - 1));
+    }
+    return buf;
+  }
+
+  // Attack from zero, then an exponential fall.
+  function envelope(param, t, peak, attack, decay) {
+    param.setValueAtTime(0, t);
+    param.linearRampToValueAtTime(peak, t + attack);
+    param.exponentialRampToValueAtTime(FLOOR, t + attack + decay);
+  }
+
+  // One enveloped oscillator note.
+  function tone({ t, f, to, type = 'sine', peak, a = 0.005, d, out = n.sfx }) {
+    const g = gain(0, out);
+    envelope(g.gain, t, peak, a, d);
+    const o = osc(type, f, g, t);
+    if (to) {
+      o.frequency.setValueAtTime(f, t);
+      o.frequency.exponentialRampToValueAtTime(to, t + a + d);
+    }
+    o.stop(t + a + d + 0.05);
+    return o;
+  }
+
+  // One enveloped burst of filtered noise.
+  function burst({ t, f, to, type = 'bandpass', q = 1, peak, a = 0.003, d, out = n.sfx }) {
+    const g = gain(0, out);
+    envelope(g.gain, t, peak, a, d);
+    const bp = filter(type, f, q, g);
+    if (to) {
+      bp.frequency.setValueAtTime(f, t);
+      bp.frequency.exponentialRampToValueAtTime(to, t + a + d);
+    }
+    loop(n.white, bp, t, rand(0, 1.5)).stop(t + a + d + 0.05);
+  }
+
+  // ---------- the graph ----------
+
+  function build() {
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -12;
+    limiter.knee.value = 6;
+    limiter.ratio.value = 12;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.25;
+    const master = gain(muted ? 0 : LEVEL, ctx.destination);
+    limiter.connect(master);
+
+    const bed = gain(1, limiter);
+    n = { master, bed, sfx: gain(1, limiter), white: noiseBuffer(2, false) };
+
+    // Engine: two detuned oscillators and brown noise, with a slow wobble.
+    n.engine = gain(0, bed);
+    const wobble = gain(1, n.engine);
+    n.engineLp = filter('lowpass', 220, 0.8, wobble);
+    const mix = gain(0.5, n.engineLp);
+    n.saw = osc('sawtooth', 52, mix);
+    n.tri = osc('triangle', 52.7, mix);
+    loop(noiseBuffer(4, true), filter('lowpass', 160, 0.5, gain(0.7, wobble)));
+    osc('sine', 0.23, gain(0.12, wobble.gain));
+    const drift = gain(9, n.saw.detune, n.tri.detune); // cents
+    osc('sine', 0.11, drift);
+
+    // Rain: a steady wash; drops are scheduled separately.
+    n.rain = gain(0, bed);
+    loop(n.white, filter('highpass', 450, 0.5, filter('lowpass', 3000, 0.5, n.rain)));
+    n.drops = gain(0, bed);
+
+    // Breathing: noise whose swell is driven by the scheduler.
+    n.breathLevel = gain(0, bed);
+    n.breathSwell = gain(0, n.breathLevel);
+    n.breathBand = filter('bandpass', 480, 0.9, n.breathSwell);
+    loop(n.white, n.breathBand, ctx.currentTime, 0.7);
+
+    // Reading lamps: a thin mains buzz.
+    n.lamp = gain(0, bed);
+    osc('sawtooth', 100, filter('highpass', 700, 0.7, filter('lowpass', 2400, 0.7, n.lamp)));
+
+    n.indicator = gain(0, bed);
+    n.hum = gain(0, bed);
+  }
+
+  const glide = (param, value, tc = RAMP) => param.setTargetAtTime(value, ctx.currentTime, tc);
+
+  // Push one scene value into the graph.
+  const apply = {
+    engine(e) { // 0 is engine off; idle is about 0.25
+      glide(n.engine.gain, e > 0 ? (0.09 + 0.06 * e) * Math.min(1, e * 8) : 0);
+      glide(n.saw.frequency, 46 + 22 * e, 0.4);
+      glide(n.tri.frequency, 46.7 + 22.4 * e, 0.4);
+      glide(n.engineLp.frequency, 190 + 190 * e, 0.4);
+    },
+    rain(r) { glide(n.rain.gain, 0.16 * r); glide(n.drops.gain, r > 0 ? 0.3 + 0.7 * r : 0); },
+    indicator(on) { glide(n.indicator.gain, on ? 1 : 0, 0.15); if (on) { next.indicator = 0; tock = false; } },
+    // true: the child who hums is on the bus. A number below 1: the tune goes on, more quietly.
+    hum(on) { glide(n.hum.gain, on === true ? 1 : +on || 0); if (on) { next.hum = 0; humStep = 0; } },
+    breathing(b) { glide(n.breathLevel.gain, 0.5 * b); },
+    lamp(l) { glide(n.lamp.gain, 0.05 * l); },
+  };
+
+  // ---------- scheduled layers ----------
+
+  function humNote(t, freq, dur) {
+    const g = gain(0, n.hum);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.07, t + 0.14);
+    g.gain.setTargetAtTime(0.052, t + 0.14, 0.2);
+    g.gain.setTargetAtTime(0, t + dur - 0.12, 0.07);
+    const soft = filter('lowpass', 1100, 0.6, g);
+    const vibrato = ctx.createGain(); // pitch wobble, in cents
+    vibrato.gain.value = 16;
+    const lfo = osc('sine', rand(4.3, 5.2), vibrato, t);
+    // The sine stays well under the triangle, so the two never beat into a tremolo.
+    const voices = [osc('triangle', freq, soft, t), osc('sine', freq * 1.001, gain(0.25, soft), t)];
+    voices.forEach((o) => {
+      o.detune.setValueAtTime(-45, t); // a small scoop up into the note
+      o.detune.linearRampToValueAtTime(rand(-8, 8), t + 0.18);
+      vibrato.connect(o.detune);
+      o.stop(t + dur + 0.4);
+    });
+    lfo.stop(t + dur + 0.4);
+    burst({ t, f: freq * 3, q: 3, peak: 0.08, a: 0.1, d: dur - 0.1, out: n.hum }); // breath
+  }
+
+  function schedule() {
+    if (!ctx || ctx.state !== 'running') return;
+    const now = ctx.currentTime, until = now + LOOKAHEAD;
+    // After a throttled or hidden tab, skip missed events instead of bursting.
+    for (const k in next) if (next[k] < now) next[k] = now + 0.05;
+
+    while (scene.indicator && next.indicator < until) {
+      const t = next.indicator;
+      burst({ t, f: tock ? 1500 : 2100, q: 5, peak: tock ? 0.22 : 0.27, d: 0.025, out: n.indicator });
+      tone({ t, f: tock ? 300 : 390, peak: 0.1, a: 0.002, d: 0.04, out: n.indicator });
+      next.indicator += (tock ? 0.375 : 0.34) + rand(-0.008, 0.008);
+      tock = !tock;
+    }
+    while (scene.hum && next.hum < until) {
+      const [freq, dur] = TUNE[humStep];
+      humNote(next.hum, freq, dur);
+      humStep = (humStep + 1) % TUNE.length;
+      next.hum += dur + (humStep === 0 ? rand(3.5, 6) : 0.06);
+    }
+    while (scene.breathing > 0 && next.breath < until) {
+      const t = next.breath, swell = n.breathSwell.gain, band = n.breathBand.frequency;
+      swell.setTargetAtTime(0.7, t, 0.55);        // in
+      band.setTargetAtTime(620, t, 0.5);
+      swell.setTargetAtTime(0.08, t + 1.6, 0.18);
+      swell.setTargetAtTime(1, t + 2.0, 0.35);    // out
+      band.setTargetAtTime(380, t + 2.0, 0.6);
+      swell.setTargetAtTime(0, t + 2.8, 0.4);
+      next.breath += BREATH * rand(0.95, 1.05);
+    }
+    while (scene.rain > 0 && next.drop < until) {
+      const t = next.drop, f = rand(500, 1900);
+      tone({ t, f, to: f * 0.7, peak: rand(0.008, 0.035), a: 0.002, d: rand(0.02, 0.06), out: n.drops });
+      next.drop += -Math.log(1 - Math.random()) / (2 + 9 * scene.rain) + 0.02;
+    }
+  }
+
+  // ---------- lifecycle ----------
+
+  function resume() {
+    // Safari also reports 'interrupted', so test for anything but 'running'.
+    if (ctx && ctx.state !== 'running') ctx.resume()?.catch(() => {});
+  }
+
+  function onVisibility() {
+    if (!document.hidden) safe(resume);
+  }
+
+  function start() {
+    safe(() => {
+      if (ctx) { resume(); return; }
+      if (failed || typeof window === 'undefined') return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      try {
+        ctx = new AC();
+        build();
+        for (const key in scene) apply[key](scene[key]);
+      } catch (err) {
+        failed = true;
+        ctx?.close()?.catch(() => {});
+        ctx = n = null;
+        throw err;
+      }
+      resume();
+      scheduler = setInterval(() => safe(schedule), 100);
+      if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+    });
+  }
+
+  // Wraps a one-shot: skipped before start(), while hidden, or while stalled.
+  const shot = (fn) => (arg) => safe(() => {
+    if (!ctx || (typeof document !== 'undefined' && document.hidden)) return;
+    // A stalled clock would pile sounds up and fire them all at once later.
+    // (At time 0 the context is only just starting, so let that first one through.)
+    if (ctx.state !== 'running' && ctx.currentTime > 0) { resume(); return; }
+    fn(ctx.currentTime + 0.01, arg);
+  });
+
+  function clunk(t, peak) {
+    tone({ t, f: 110, to: 52, peak: peak * 0.8, d: 0.22 });
+    tone({ t, f: 230, to: 170, peak: peak * 0.25, d: 0.1 }); // heard on small speakers
+    burst({ t, type: 'lowpass', f: 900, peak: peak * 0.9, d: 0.09 });
+  }
+
+  const audio = {
+    lastError: null,
+    get started() { return ctx !== null; },
+    get context() { return ctx; },          // for measuring loudness in tests
+    get output() { return n && n.master; },
+    start,
+
+    setMuted(value) {
+      safe(() => {
+        muted = Boolean(value);
+        if (ctx) glide(n.master.gain, muted ? 0 : LEVEL, 0.08);
+      });
+    },
+
+    setScene(changes) {
+      safe(() => {
+        for (const key in scene) {
+          const v = changes?.[key];
+          if (v === undefined) continue;
+          const value = typeof scene[key] === 'boolean' ? Boolean(v) : clamp(v, 0, 1, scene[key]);
+          if (value === scene[key]) continue; // safe to call every frame
+          scene[key] = value;
+          if (ctx) apply[key](value);
+        }
+      });
+    },
+
+    silence(seconds) {
+      safe(() => {
+        if (!ctx) return;
+        const t = ctx.currentTime, p = n.bed.gain;
+        p.cancelScheduledValues(t);
+        p.setTargetAtTime(FLOOR, t, 0.035);
+        p.setTargetAtTime(1, t + 0.15 + clamp(seconds, 0, 600, 2), 0.55);
+      });
+    },
+
+    // Pencil on wood; climbs about three semitones from head 1 to head 24.
+    tick: shot((t, count) => {
+      const f = 520 * 2 ** ((clamp(count, 1, 24) - 1) / 92);
+      tone({ t, f, to: f * 0.93, peak: 0.2, a: 0.002, d: 0.09 });
+      tone({ t, f: f * 2.4, peak: 0.04, a: 0.001, d: 0.035 });
+      burst({ t, f: f * 3.5, q: 2, peak: 0.07, d: 0.018 });
+    }),
+
+    countWrong: shot((t) => {
+      [[196, 0], [164.81, 0.5]].forEach(([f, wait]) => {
+        tone({ t: t + wait, f, type: 'triangle', peak: 0.17, a: 0.04, d: 1.1 });
+        tone({ t: t + wait, f: f * 2, peak: 0.04, a: 0.04, d: 0.7 });
+      });
+    }),
+
+    doorOpen: shot((t) => {
+      clunk(t, 0.14); // latch
+      burst({ t: t + 0.05, type: 'highpass', f: 2200, to: 900, q: 0.6, peak: 0.13, a: 0.06, d: 0.9 });
+      clunk(t + 0.85, 0.24);
+    }),
+
+    doorClose: shot((t) => {
+      burst({ t, type: 'highpass', f: 1000, to: 2400, q: 0.6, peak: 0.1, a: 0.15, d: 0.55 });
+      clunk(t + 0.65, 0.3);
+    }),
+
+    stopChime: shot((t) => {
+      tone({ t, f: 880, peak: 0.17, a: 0.008, d: 2.2 });
+      tone({ t, f: 880 * 2.76, peak: 0.025, d: 0.6 });
+    }),
+
+    page: shot((t) => {
+      burst({ t, f: 2200, to: 4200, q: 0.8, peak: 0.09, a: 0.05, d: 0.14 });
+      burst({ t: t + 0.13, f: 3800, to: 1800, q: 0.8, peak: 0.07, a: 0.03, d: 0.2 });
+    }),
+
+    select: shot((t) => tone({ t, f: 740, to: 880, peak: 0.035, d: 0.06 })),
+
+    // The same seed always gives the same voice and phrase.
+    speak: shot((t, seed) => {
+      const s = Math.abs(Math.trunc(Number(seed) || 0));
+      const base = 260 + ((s * 7) % 13) * 15;
+      const syllables = 2 + (s % 3);
+      const mouth = filter('lowpass', 1100, 3, n.sfx);
+      for (let i = 0; i < syllables; i++) {
+        const f = base * 2 ** ((((s + 1) * (i + 2) * 5) % 7 - 3) / 12);
+        tone({ t: t + i * 0.14, f, to: f * 0.92, type: 'triangle', peak: 0.085, a: 0.025, d: 0.1, out: mouth });
+      }
+    }),
+
+    step: shot((t) => {
+      burst({ t, type: 'lowpass', f: rand(700, 900), peak: 0.3, a: 0.006, d: 0.09 });
+      tone({ t, f: rand(78, 92), to: 55, peak: 0.08, d: 0.08 });
+    }),
+
+    note: shot((t, i) => {
+      const f = 440 * 2 ** (SCALE[Math.round(clamp(i, 0, 7))] / 12);
+      tone({ t, f, peak: 0.16, a: 0.004, d: 2.0 });
+      tone({ t, f: f * 2.002, peak: 0.03, d: 0.9 });
+      tone({ t, f: f * 5.4, peak: 0.012, d: 0.18 });
+    }),
+  };
+
+  return audio;
+}
+
+return { createAudio };
+})();
+
+// ---- src/main.js
+// All Present — the game. Drawing is done by this code, pixel by pixel, into a 320x180 picture.
+const R = __rules;
+const { GLYPHS, FONT_H } = __font;
+const { CAST, STOPNAMES } = __cast;
+const { createAudio } = __audio;
+
+const W = 320, H = 180, BUSW = 168, PX = 172, PW = 146;
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const img = ctx.createImageData(W, H), out = new Uint32Array(img.data.buffer);
+const pix = new Uint8Array(W * H), ui = new Uint8Array(W * H), lit = new Float32Array(W * H);
+let T = pix;
+window.__numMixed = 0;
+let walkerSeen = []; window.__cardOver = 0;   // for a test: every visible point of a walking child between the benches, and how many of them a note ever covered
+const WSCR = new Uint8Array(W * H); let walkerPx = [];      // a walking child is drawn here first, so the overlay knows which points it covers
+let audio; try { audio = createAudio(); } catch (e) { audio = null; }
+window.__audio = audio;
+const A = new Proxy({}, { get: (_, k) => (...a) => { try { return audio && audio[k] && audio[k](...a); } catch (e) { } } });
+
+// ---------- palette: every colour is pulled toward the same night blue in the dark and the same lamp yellow in the light
+const BASE = [
+  '05070f', '0d1530', '2b3454', '8a4444', '552b36', '3b415a',            // 0 void 1 glass 2 wall 3 seat 4 seat dark 5 floor
+  'f2c9a5', 'dba77f', 'a86f4c', '6e4630',                                // 6-9 skin
+  '1c1a22', '4a2f20', '7b4a26', 'd9b25a', 'b5522a',                      // 10-14 hair
+  'f4efe2',                                                              // 15 white
+  'b8433f', '3f6fb0', '4f8a56', 'd6a93a', '7d5aa6', '3d8f8f', 'cf7f96', '8a8f9c', // 16-23 clothes
+  'ffe2a0', '6f86b8', '1b1b2a', 'e9dfc4', '5c6684', 'd9523a', 'b9c7dd', '0a0e1e', '8b93ad', // 24 lamp 25 rain 26 ink 27 paper 28 metal 29 red pencil 30 fog 31 panel 32 dim text
+].map(h => [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]);
+const NIGHT = [6, 10, 28], WARM = [255, 214, 150];
+const LV = 4;
+const SHADE = [0.84, 0.64, 0.44, 0.22, 0].map((k, lv) => new Uint32Array(BASE.map(c => {
+  let r = c[0] + (NIGHT[0] - c[0]) * k, g = c[1] + (NIGHT[1] - c[1]) * k, b = c[2] + (NIGHT[2] - c[2]) * k;
+  if (lv === LV) { r += (WARM[0] - r) * 0.06; g += (WARM[1] - g) * 0.06; b += (WARM[2] - b) * 0.06; }
+  return 0xff000000 | (b << 16) | (g << 8) | r;
+})));
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + 0.5) / 16);
+
+// ---------- drawing tools
+function px(x, y, c) { x |= 0; y |= 0; if (x >= 0 && x < W && y >= 0 && y < H) T[y * W + x] = c; }
+function rect(x, y, w, h, c) { x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h); for (let j = Math.max(0, y); j < Math.min(H, y + h); j++) for (let i = Math.max(0, x); i < Math.min(W, x + w); i++) T[j * W + i] = c; }
+function frame(x, y, w, h, c) { rect(x, y, w, 1, c); rect(x, y + h - 1, w, 1, c); rect(x, y, 1, h, c); rect(x + w - 1, y, 1, h, c); }
+function ell(cx, cy, rx, ry, c, y0 = -1e9, y1 = 1e9) {
+  for (let j = Math.floor(cy - ry); j <= Math.ceil(cy + ry); j++) {
+    if (j < y0 || j > y1) continue;
+    for (let i = Math.floor(cx - rx); i <= Math.ceil(cx + rx); i++) {
+      const dx = (i + 0.5 - cx) / rx, dy = (j + 0.5 - cy) / ry;
+      if (dx * dx + dy * dy <= 1) px(i, j, c);
+    }
+  }
+}
+function textW(s, sc = 1) { let w = 0; for (const ch of s) w += ((GLYPHS[ch] || GLYPHS['?'])[0].length + 1) * sc; return w - sc; }
+function text(s, x, y, c, sc = 1) {
+  for (const ch of s) {
+    const g = GLYPHS[ch] || GLYPHS['?'];
+    for (let r = 0; r < FONT_H; r++) for (let i = 0; i < g[r].length; i++) if (g[r][i] === '1') rect(x + i * sc, y + r * sc, sc, sc, c);
+    x += (g[0].length + 1) * sc;
+  }
+  return x;
+}
+function wrap(s, maxW) {
+  const lines = []; let cur = '';
+  for (const word of s.split(' ')) {
+    const t = cur ? cur + ' ' + word : word;
+    if (textW(t) > maxW && cur) { lines.push(cur); cur = word; } else cur = t;
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+let YMAX = 999;   // text below this line is not drawn (the buttons live there)
+const clipped = new Set(); window.__clipped = clipped;
+const dropped = new Set(); window.__dropped = dropped;      // must-have lines that had no room (tests look at both)
+const squeezed = new Set(); window.__squeezed = squeezed;   // lines that gave way when the panel was full (a test asks whether the once-only ones were shown later)
+function para(s, x, y, c, maxW = PW) { for (const l of wrap(s, maxW)) { if (y + 9 <= YMAX) text(l, x, y, c); else clipped.add(l); y += 11; } return y; }
+// keep only what fits in `rows` text rows: lines with a higher p go first (p 0 is never dropped)
+function fitLines(lines, rows) {
+  lines = lines.slice();
+  const need = () => lines.reduce((a, l) => a + wrap(l.s, PW).length * 11 + 2, 0) - 4;      // pixels, as para draws them
+  while (need() > rows && lines.length > 1) { let w = -1; lines.forEach((l, i) => { if ((l.p || 0) > 0 && (w < 0 || (l.p || 0) >= (lines[w].p || 0))) w = i; }); if (w < 0) { dropped.add(lines[lines.length - 1].s); w = lines.length - 1; } else squeezed.add(lines[w].s); lines.splice(w, 1); }
+  return lines;
+}
+
+// ---------- a child's face. s = 1 on the bus (20x22), s = 2 in the panel.
+function face(x, y, s, kid, o = {}) {
+  const L = kid.look, skin = 6 + L.skin, hair = 10 + L.hair, shirt = L.shirt;
+  const Rr = (a, b, w, h, c) => rect(x + a * s, y + b * s, w * s, h * s, c);
+  const E = (cx, cy, rx, ry, c, y0, y1) => ell(x + cx * s, y + cy * s, rx * s, ry * s, c, y0 === undefined ? -1e9 : y + y0 * s, y1 === undefined ? 1e9 : y + y1 * s - 1);
+  const st = L.style;
+  // hair behind the head
+  if (L.hood) E(10, 8.5, 8, 8.5, shirt);
+  if (st === 'long') { Rr(3, 6, 14, 12, hair); }
+  if (st === 'braids') { Rr(2, 8, 3, 11, hair); Rr(15, 8, 3, 11, hair); }
+  if (st === 'pigtails') { E(2.5, 10, 2.5, 3.5, hair); E(17.5, 10, 2.5, 3.5, hair); }
+  if (st === 'puffs') { E(3.5, 4, 3.5, 3.5, hair); E(16.5, 4, 3.5, 3.5, hair); }
+  if (st === 'pony') { E(17, 6, 2.5, 4.5, hair); }
+  if (st === 'bun') { E(10, 1.8, 3, 2.6, hair); }
+  if (st === 'curly') { E(10, 7, 8.6, 7.6, hair); }
+  // shoulders, neck, head, ears
+  Rr(3, 17, 14, 5, shirt); Rr(4, 16, 12, 1, shirt);
+  Rr(8, 14, 4, 3, skin);
+  if (L.scarf) { Rr(4, 15, 12, 3, 16); Rr(13, 17, 3, 4, 16); }
+  E(10, 9, 6, 6.5, skin);
+  Rr(3, 9, 1, 2, skin); Rr(16, 9, 1, 2, skin);
+  // hair in front
+  const capTo = st === 'buzz' ? 4.4 : st === 'bowl' ? 8 : st === 'fringe' ? 7.2 : 6;
+  if (!L.hood && !L.cap) E(10, st === 'bowl' ? 6.8 : 6.2, st === 'bowl' ? 6.9 : 6.4, st === 'bowl' ? 5 : 4.6, hair, 0, capTo);
+  if (st === 'long' || st === 'bob' || st === 'fringe') { Rr(3, 6, 2, st === 'long' ? 9 : 6, hair); Rr(15, 6, 2, st === 'long' ? 9 : 6, hair); }
+  if (st === 'spiky') { Rr(5, 1, 1, 2, hair); Rr(8, 0, 1, 3, hair); Rr(11, 0, 1, 3, hair); Rr(14, 1, 1, 2, hair); }
+  if (st === 'curly') { E(5, 4, 2.2, 2.2, hair); E(8.3, 2.6, 2.2, 2.2, hair); E(11.7, 2.6, 2.2, 2.2, hair); E(15, 4, 2.2, 2.2, hair); }
+  if (L.hood) { E(10, 6, 6.6, 5, shirt, 0, 5); }
+  if (L.cap) { E(10, 5.4, 6.4, 4.4, shirt, 0, 5); Rr(3, 5, 15, 1, 26); Rr(4, 6, 2, 2, hair); Rr(14, 6, 2, 2, hair); }
+  if (L.beanie) { E(10, 6, 6.6, 5.6, 16, 0, 6); Rr(4, 5, 12, 1, 15); Rr(9, 0, 2, 1, 15); }
+  if (L.band) Rr(4, 5, 12, 1, 29);
+  if (L.plaster) { Rr(11, 5, 3, 2, 13); Rr(12, 5, 1, 2, 27); }
+  // face
+  if (o.asleep) { Rr(6, 10, 2, 1, 26); Rr(12, 10, 2, 1, 26); }
+  else if (o.blink) { Rr(6, 9, 2, 1, 26); Rr(12, 9, 2, 1, 26); }
+  else {
+    Rr(7, 9, 1, 1, 26); Rr(12, 9, 1, 1, 26);
+    if (s > 1) { Rr(6.5, 8.5, 1.5, 1.5, 26); Rr(12, 8.5, 1.5, 1.5, 26); px(x + 15, y + 17, 15); px(x + 26, y + 17, 15); }
+  }
+  if (L.glasses) {
+    if (s > 1 && o.asleep) { for (const a of [5.5, 10.5]) { Rr(a, 10, 4, 1.5, skin); Rr(a > 6 ? 12 : 6, 9, 2, 1, 26); Rr(a, 10, 0.5, 1.5, 28); Rr(a + 3.5, 10, 0.5, 1.5, 28); Rr(a, 11.5, 4, 0.5, 28); } Rr(9.5, 10, 1, 0.5, 28); }
+    else if (s > 1) { for (const a of [5.5, 10.5]) { Rr(a, 7.5, 4, 0.5, 26); Rr(a, 10.5, 4, 0.5, 26); Rr(a, 7.5, 0.5, 3.5, 26); Rr(a + 3.5, 7.5, 0.5, 3.5, 26); } Rr(9.5, 8.5, 1, 0.5, 26); }
+    // asleep: the glasses have slid down the nose and the closed lids are seen above them (skin inside the rims read as open eyes)
+    else if (o.asleep) { for (const a of [6, 11]) { rect(x + a, y + 10, 3, 1, skin); rect(x + (a > 6 ? 12 : 6), y + 9, 2, 1, 26); px(x + a, y + 10, 28); px(x + a + 2, y + 10, 28); rect(x + a, y + 11, 3, 1, 28); } rect(x + 9, y + 10, 2, 1, 28); }
+    else { for (const a of [6, 11]) { rect(x + a, y + 8, 3, 1, 28); rect(x + a, y + 10, 3, 1, 28); px(x + a, y + 9, 28); px(x + a + 2, y + 9, 28); } px(x + 9, y + 9, 28); px(x + 10, y + 9, 28); }
+  }
+  if (L.freckles) { Rr(6, 11, 1, 1, 14); Rr(13, 11, 1, 1, 14); if (s > 1) { Rr(7.5, 11.5, 0.5, 0.5, 14); Rr(12, 11.5, 0.5, 0.5, 14); } }
+  if (L.gap && !o.asleep) { Rr(9, 12, 3, 1, 15); Rr(10, 12, 1, 1, 26); }
+  else if (o.smile) { Rr(8, 12, 4, 1, 4); Rr(7, 11, 1, 1, 4); Rr(12, 11, 1, 1, 4); }
+  else if (o.talk) { Rr(9, 12, 2, 2, 4); }
+  else Rr(9, 12, 2, 1, 4);
+}
+
+// ---------- the game state
+const params = new URLSearchParams(location.search);
+let S, rides = 0, lastRide = null;
+// a computer with a mouse or trackpad: the first line speaks of clicking and keys, not of touching and sliding
+const DESK = typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches;
+function newGame(seed) {
+  rides++;
+  let run; for (let k = 0; !run && k < 50; k++) { try { run = R.generate(seed + k); if (lastRide && (run.extra === lastRide.c || run.asleep[1][lastRide.c])) run = null; else seed += k; } catch (e) { run = null; } }      // never the same child two rides running
+  S = {
+    seed, run, st: { seat: run.seat0.slice() }, log: R.newLog(), leg: 1, mode: 'count', countNo: 1,
+    marks: new Map(), n: 0, first: [], sel: -1, tags: new Map(), movesLeft: 0, moving: -1,
+    stay: new Set(), keptEver: new Set(), woken: new Set(), titleT: 0, lampK: 1, lampLv: new Float32Array(24), ghostSeat: -1, lines: [], buttons: [], t: 0,
+    atStop: 0, showList: false, big: '', bigCol: 24, talkT: 0, sweep: -1, nextSweep: 6, countDone: false, picture: null,
+    breath: new Set(), walkers: [], flip: new Map(), since: new Map(), legT: 0, guard: 0, drawAt: -1, taught: {}, pointer: -1, monday: -1, mondayC: -1, mondayGo: 0, mondayLit: false,
+  };
+  window.__game = S; S.nameOf = c => CAST[c].name;
+  if (rides > 1 && lastRide) {
+    // Monday: the dark bus before any count. One head is lit already: the child that was one too many last time has answered, unasked.
+    // After a still moment the count runs by itself and the road begins: there is nothing to press and no count to do by hand.
+    S.autoFirst = true; S.monday = S.mondayC = lastRide.c; S.mondayLit = true; S.lampLv[S.monday] = 1; S.mondayGo = 3.6; A.silence(3);
+    say([rides > 2 ? 'Another Monday. Another night bus home.' : 'Monday. Another trip, another night bus home.', mondayLine(), 'You were only about to count.']);
+  } else if (rides > 1) {
+    say(['Another night bus home. Another school trip.', 'This morning you left with 23 children.', 'You count them again. It goes quickly now.']);
+    S.autoFirst = true; S.auto = { order: seatOrder(), i: 0, t: 0.7 };
+  } else say(['Night bus home from the school trip.', 'This morning you left with 23 children.', DESK ? 'Count them. Click each head, or hold the mouse button down and move over them. The arrow keys work too.' : 'Count them. Touch each head, or slide over them.']);
+  A.setScene({ engine: 0.8, rain: 0.6, indicator: false, hum: false, breathing: 0.3, lamp: 0.3 });
+}
+const nm = c => CAST[c].name;
+// the name under a seat: the frame needs one free point on both sides, so a wide name takes the narrow a, then the narrow e
+const plate = c => { let s = nm(c); for (const [a, b] of [['a', '\uE001'], ['e', '\uE002']]) if (textW(s) > 21) s = s.replaceAll(a, b); return s; };
+const mondayLine = () => ({ s: nm(S.mondayC) + ': “Here, Teacher.”', c: 24, monday: true });
+// a list of children in words; a long list is cut short: "Ada, Ben and 4 others"
+const names = l => l.length > 3 ? nm(l[0]) + ', ' + nm(l[1]) + ' and ' + (l.length - 2) + ' others' : l.length > 1 ? l.slice(0, -1).map(nm).join(', ') + ' and ' + nm(l[l.length - 1]) : l.map(nm).join('');
+// asleep: by the night's plan, unless you woke the child at a stop
+const asleepNow = c => S.mode !== 'end' && !(S.mode === 'count' && S.countNo <= 2) && S.run.asleep[S.leg][c] && !S.woken.has(c);
+const pastStop = c => S.st.seat[c] >= 0 && S.run.stop[c] < S.leg;          // still on the bus after its own stop
+const norm = lines => lines.map(l => typeof l === 'string' ? { s: l, c: 27 } : { c: 27, ...l });
+function say(lines, buttons = []) { S.lines = norm(lines); S.buttons = buttons; S.big = ''; S.head = -1; }
+const RH = 28, CW = 26;
+const firstPic = () => S.mode === 'end' && (S.picture === 'first' || S.picture === 'pair');
+const morningPic = () => S.mode === 'end' && S.picture === 'pair';
+// this morning's seats: the pairs of the morning side by side, the one who sat alone with two seats; the extra child is not there.
+// A pair that still shares a bench tonight keeps that bench, so the bus is the same bus.
+function morningSeats() {
+  if (S.morning) return S.morning;
+  const m = new Array(24).fill(-1), P = S.run.partner, s0 = S.run.seat0, done = new Set(), used = new Set();
+  const kids = [...Array(24).keys()].filter(c => c !== S.run.extra);
+  for (const c of kids) { const q = P[c]; if (q >= 0 && !done.has(c) && (s0[c] >> 1) === (s0[q] >> 1)) { m[c] = s0[c]; m[q] = s0[q]; used.add(s0[c] >> 1); done.add(c); done.add(q); } }
+  const free = [...Array(12).keys()].filter(b => !used.has(b));
+  for (const c of kids) if (!done.has(c)) { const q = P[c], b = free.shift(); m[c] = b * 2 + (s0[c] & 1); done.add(c); if (q >= 0) { m[q] = b * 2 + 1 - (s0[c] & 1); done.add(q); } }
+  return S.morning = m;
+}
+// the doors are open and this child gets off, but others go first: it sits in its seat until its turn comes
+const waitSeat = c => { const w = S.walkers.find(w => w.c === c && w.wait > 0); return w ? w.from : -1; };
+const seatNow = c => morningPic() ? morningSeats()[c] : firstPic() ? S.run.seat0[c] : S.st.seat[c] >= 0 ? S.st.seat[c] : waitSeat(c);
+const sitterAt = s => { const c = R.childAt(S.st, s); if (c >= 0) return c; const w = S.walkers.find(w => w.wait > 0 && w.from === s); return w ? w.c : -1; };
+const goneHome = c => S.st.seat[c] < 0 && !S.walkers.some(w => w.c === c);
+const seatXY = s => ({ x: [16, 42, 98, 124][s % 4], y: 4 + (5 - (s >> 2)) * RH });
+// the teacher's note beside each seat: under the window for a window seat, at the edge of the aisle for the others
+const slotXY = s => ({ x: [2, 69, 84, 152][s % 4], y: 4 + (5 - (s >> 2)) * RH + 18 });
+const SIT = 2;      // a sitting child's head starts this far below the top of the seat, so hair and hats stay inside it
+const walking = c => S.walkers.some(w => w.c === c && !(w.wait > 0));
+
+// ---------- counting
+// the children on the bus from the front bench to the back, left to right: the order of a count that runs by itself
+const seatOrder = () => R.onBus(S.st).sort((a, b) => { const p = seatXY(S.st.seat[a]), q = seatXY(S.st.seat[b]); return p.y - q.y || p.x - q.x; });
+function countTap(c, quiet) {
+  if (S.countDone) return;
+  // a head counted already answers with a small sound and a blink of its number
+  if (S.marks.has(c)) { if (!S.auto && !(S.flashC === c && S.flashT > 0)) { A.select(); S.flashC = c; S.flashT = 0.4; } return; }
+  S.n++; S.marks.set(c, S.n); S.pointer = c; if (!quiet) A.tick(S.n);
+  if (S.countNo === 1) { S.first[c] = S.n; S.heres = [c, ...(S.heres || [])].slice(0, 3); S.lines = S.heres.map((k, i) => ({ s: nm(k) + ': “' + CAST[k].here + '”', c: i ? 32 : 27, p: i })); if (S.mondayLit) S.lines = [mondayLine(), { s: 'You count them. It goes quickly now.', c: 32 }, S.lines[0]]; }
+  S.big = String(S.n); S.bigCol = 24;
+  const total = R.onBus(S.st).length;
+  if (S.countNo === 2) {
+    // the big number is the number just said, the same as on the note beside that head; the last head gets none
+    if (S.n <= 23) { S.big = String(24 - S.n); S.downs = [c, ...(S.downs || [])].slice(0, 3); S.lines = S.downs.map((k, i) => ({ s: (24 - S.marks.get(k)) + '. ' + nm(k) + '.', c: i ? 32 : 27, p: i })); }
+    if (S.n === 23) { A.silence(1.5); S.bigCol = 29; S.lines = norm([{ s: 'That was your last number.', c: 29 }, 'One head is left.']); }
+  }
+  if (S.countNo <= 2 && S.n === total) finishCount();
+}
+// a count that runs by itself can be hurried: one touch or key and the number is there
+function hurry() {
+  // doors that will close by themselves: a touch hurries the children out and the doors shut (nobody vanishes, they walk faster)
+  if (S.mode === 'stop' && S.stopPhase === 1 && S.autoClose > 0 && !S.showList) { if (S.doorT > 0.8) S.rush = true; return true; }
+  if (S.mode !== 'count' || !S.auto || S.showList) return false;
+  if (S.auto.i === 0 && S.auto.t > 0.3) return true;      // a second tap right after "Close the doors" is swallowed, it does not skip the count
+  while (S.auto.i < S.auto.order.length) countTap(S.auto.order[S.auto.i++], true);
+  // the first count of a second ride ends itself on the last head; the counts after a stop are ended here
+  const ended = S.countDone;
+  A.tick(S.n); S.auto = null; if (!ended) finishCount(); return true;
+}
+function startCount(intro) {
+  S.mode = 'count'; S.marks = new Map(); S.n = 0; S.countDone = false; S.sel = -1; S.moving = -1; S.atStop = 0;
+  say(intro);
+  S.big = '0'; S.bigCol = 32;
+  S.pointer = -1;
+  S.auto = S.countNo > 2 ? { order: seatOrder(), i: 0, t: 0.45 } : null;
+}
+function finishCount() {
+  // the buttons rest for a moment after a count, so a press meant for the count does not land on what comes next
+  S.guard = 0.7;
+  const total = R.onBus(S.st).length;
+  const list = R.onBus(S.st).filter(c => S.run.stop[c] > S.leg).length;      // how many the list says are still on the bus
+  S.countDone = true; S.big = String(S.n);
+  const driveOn = () => { if (S.leg >= R.STOPS) return ending(); S.leg++; startLeg(); };
+  if (S.countNo === 1 && S.autoFirst) {
+    A.silence(2); S.lampK = 0.25;
+    S.carry = [{ s: '24. You left with 23.', c: 29 }];
+    S.big = ''; return startLeg();
+  }
+  if (S.countNo === 1) {
+    A.silence(2.5); S.bigCol = 29; S.lampK = 0.25;           // the lamps dip when the number is wrong
+    const openList = { label: 'Open your list', fn: () => { S.showList = true; S.listNote = '24 names. You wrote every one yourself.'; A.page(); S.afterList = () => startLeg(); } };
+    // on a second ride the count down is skipped
+    const lastHere = S.heres && S.heres.length ? [{ s: nm(S.heres[0]) + ': “' + CAST[S.heres[0]].here + '”', c: 32, p: 1 }] : [];      // the last child answers too
+    say([...lastHere, { s: '24.', c: 29 }, 'You left with 23.'], rides > 1 ? [openList] : [{ label: 'Count again', fn: () => { S.countNo = 2; startCount(['Count again. This time count down from 23.', keyMode ? 'Move over each head.' : DESK ? 'Click each head.' : 'Touch each head.']); S.big = '23'; S.bigCol = 32; S.downs = []; } }]);
+    S.big = '24';
+  } else if (S.countNo === 2) {
+    A.silence(4); S.bigCol = 29; S.lampK = 0.15;
+    say([{ s: 'One head too many. It could be any of them.', c: 29 }, 'You know every face. Every child knows your name.'], [{ label: 'Open your list', fn: () => { S.showList = true; S.listNote = '24 names. You wrote every one yourself.'; A.page(); S.afterList = () => startLeg(); } }]);
+    S.big = '+1';
+  } else if (S.n !== total) {
+    A.countWrong(); S.bigCol = 29;
+    say([{ s: S.n + '?', c: 29 }, 'No. You missed a head. Some sleep low in their seats.'], [{ label: 'Count again', fn: () => startCount([DESK ? 'Count them again. Click each head.' : 'Count them again. Touch each head.']) }]);
+    S.big = String(S.n);
+  } else if (total === list) {
+    // the count is right by the list and wrong by the morning, at every stop: the same red number, the same hush, then the road
+    A.silence(1.6); S.bigCol = 29; S.lampK = 0.3;
+    // (it said "One more than you left with": false as it stands, one left with 23)
+    say([{ s: 'As many as your list says.', c: 27 }, { s: 'Still one too many.', c: 29 }]);
+    S.big = String(S.n); S.after = { t: 2.4, fn: driveOn };
+  } else {
+    A.silence(2); S.bigCol = 29;
+    // every child still here after its stop: kept by you (now or earlier), or slept through it
+    const over = R.onBus(S.st).filter(c => S.run.stop[c] <= S.leg), late = over.filter(c => S.run.stop[c] === S.leg);
+    const kept = over.filter(c => S.keptEver.has(c)), slept = late.filter(c => !S.keptEver.has(c)), old = over.filter(c => !S.keptEver.has(c) && !late.includes(c));
+    const why = [];
+    if (slept.length) why.push(names(slept) + (slept.length > 1 ? ' slept through their stop.' : ' slept through the stop.'));
+    if (old.length) why.push(names(old) + (old.length > 1 ? ' are' : ' is') + ' still here from an earlier stop.');
+    if (kept.length) why.push('You kept ' + names(kept) + ' on the bus.');
+    if (late.length) why.push({ s: 'You can still go back to the stop.', c: 32, p: 1 });
+    say([{ s: list ? 'Your list says ' + list + '.' : 'Your list says the bus is empty.', c: 29 }, ...why],
+      late.length ? [{ label: 'Go back', fn: arrive }, { label: 'Drive on', fn: driveOn }] : [{ label: 'Drive on', fn: driveOn }]);
+    S.big = String(S.n);
+  }
+}
+
+// ---------- a leg of the road
+function startLeg() {
+  S.mode = 'leg'; S.sel = -1; S.moving = -1; S.marks = new Map(); S.movesLeft = S.leg === 1 ? 0 : 2; S.atStop = 0; S.woken = new Set(); S.legT = 0; S.since = new Map(); S.after = null; S.pointer = -1;
+  const x = S.run.extra, lines = S.carry || []; S.carry = null;
+  // the first time a note names a child who has gone home: why its letter is struck out
+  if (!S.taught.strike) { const nb0 = notebook(); for (const c of R.onBus(S.st)) { const v = nb0.last.get(c); if (v >= 0 && S.st.seat[v] < 0) { lines.push({ s: nm(v) + ' has gone home. You strike out the ' + nm(v)[0] + ' beside ' + nm(c) + '.', c: 32, p: 2, teach: 'strike' }); break; } } }
+  // once it has been kept on the bus, it comes closer to you, one bench at a time
+  if (pastStop(x)) {
+    const free = [1, 2, 0, 3, 5, 6, 4, 7, 9, 10, 8, 11, 13, 14, 12, 15, 17, 18].filter(s => R.childAt(S.st, s) < 0 && (s >> 2) < (S.st.seat[x] >> 2));
+    if (free.length) { S.st.seat[x] = free[0]; lines.push({ s: nm(x) + ' sits closer to you now.', c: 29 }, 'You did not see ' + nm(x) + ' move.'); }
+  }
+  { const lateKids = R.onBus(S.st).filter(c => pastStop(c)); if (lateKids.length && (S.taught.late || 0) < 1) lines.push({ s: names(lateKids) + (lateKids.length > 1 ? ' are' : ' is') + ' still here, past the stop on your list. You write the name' + (lateKids.length > 1 ? 's' : '') + ' in red.', c: 29, p: 2, teach: 'late' }); }
+  // the small thing on an empty seat: said at the doors; said here only if the panel had no room for it there
+  for (const g of S.giftOwed || []) lines.push({ s: g === 9 ? 'Jun has left a paper boat on the seat.' : 'Wren has left a grey stone on the seat.', c: 32, p: 1, gift: g });
+  R.logFog(S.log, S.run, S.st, S.leg);
+  // the child who hums the whale song: when she has gone home, the tune goes on, more quietly
+  const LENA = 11, lenaGone = S.st.seat[LENA] < 0, hums = !lenaGone && !asleepNow(LENA);
+  const move = { s: keyMode ? 'Seats are free. Choose a child, then an empty seat: the child moves, and the answers show who changed. Two children may move before each stop.' : 'Seats are free. Touch a child, then an empty seat: the child moves, and the answers show who changed. Two children may move before each stop.', c: 27 };
+  if (S.leg === 1 && lastRide) {
+    // a second ride: the goal in short
+    lines.push('One child was not on the bus this morning. Keep that one on the bus. Let the others go home.');
+    lines.push(S.mondayLit ? { s: lastRide.name + ' said “Here, Teacher.” before you counted. Last time it was ' + lastRide.name + '.', c: 24, monday: true } : 'Last time it was ' + lastRide.name + '.');
+  } else if (S.leg === 1) lines.push('One child was not on the bus this morning. Find out which one, and keep that child on the bus. Let every other child go home.', keyMode ? 'Ask them who they sat beside this morning. Choose a child and press Enter. Tab goes to the buttons.' : DESK ? 'Ask them who they sat beside this morning. Click a child.' : 'Ask them who they sat beside this morning. Touch a child, or slide over them.');
+  else if (S.leg === 2) {
+    // the drawing is on the glass for the rest of the ride: beside Hana if she has a window, else on the first window with nobody asleep beside it
+    const HANA = 7, hs = S.st.seat[HANA];
+    if (hs >= 0 && R.isWindow(hs)) S.drawAt = hs;
+    else { for (const s of [20, 23, 16, 19, 12, 15, 8, 11, 4, 7, 0, 3]) { const c = R.childAt(S.st, s); if (S.drawAt < 0 && !(c >= 0 && asleepNow(c))) S.drawAt = s; } }
+    lines.push(hs >= 0 && R.isWindow(hs) ? 'Hana has written a number on the wet window with her finger. 24.' : 'Somebody has written a number on a wet window with a finger. 24.', move);
+  }
+  else if (S.leg === R.STOPS) lines.push('A small voice behind you: “Are we all here, Teacher?” You do not turn round.');
+  else lines.push('The photo from this morning: the whole class beside the bus. You count the faces. 24.');
+  if (S.leg === 1 && !lastRide && R.onBus(S.st).some(c => R.fogs(S.run, S.st, c, S.leg))) lines.push({ s: 'Where a child sleeps against a window, the glass mists over.', c: 27, p: 3 });
+  if (lenaGone && !S.humSaid && S.leg > 1) lines.push({ s: 'Lena got off at ' + STOPNAMES[S.run.stop[LENA]] + '. Somebody is still humming her whale song.', c: 32, p: 1, hum: true });
+  if (S.leg > 2) lines.push({ ...move, s: keyMode ? 'To move a child: choose the child, then an empty seat.' : 'To move a child: touch the child, then an empty seat.', c: 32, p: 2 });
+  say(lines);
+  legButtons();
+  // the night thins out: less rain on every stretch, and the bus is quieter
+  A.setScene({ engine: 0.8, rain: [0.6, 0.6, 0.5, 0.38, 0.25][S.leg], indicator: false, hum: hums ? true : lenaGone && S.leg > 1 ? 0.4 : false, breathing: 0.4 + 0.1 * S.leg });
+}
+function legButtons() {
+  if (S.mode !== 'leg') return;
+  const b = [{ label: 'List', fn: () => { S.showList = true; S.listNote = S.leg >= 3 ? 'This morning you wrote the number of children at the top. You wrote 23. It says 24, and the 4 is in your hand.' : ''; A.page(); S.afterList = null; } }];
+  b.push({ label: 'Next stop', fn: arrive });
+  S.buttons = b;
+}
+function lastSaid(c) { let o = null; for (const e of S.log.said) if (e.c === c) o = e; return o; }
+function describe(nb, c) {
+  // say in words what does not fit around child c
+  const L = nb.last, v = L.get(c), out = [];
+  const q = s => s === R.ALONE ? '“by myself”' : nm(s);
+  if (v === R.ALONE) { for (const [d, p] of L) if (d !== c && p === R.ALONE) out.push(nm(c) + ' and ' + nm(d) + ' both say “by myself”. But this morning only one child sat alone.'); }
+  else if (v >= 0 && L.has(v) && L.get(v) !== c) out.push(nm(c) + ' says ' + nm(v) + '. ' + nm(v) + ' says ' + q(L.get(v)) + '.');
+  for (const [d, p] of L) if (p === c && d !== v) out.push(nm(d) + ' says ' + nm(c) + '. ' + nm(c) + ' says ' + q(v) + '.');
+  return out;
+}
+function select(c, quiet) {
+  S.sel = c; S.moving = -1; S.plusHold = false;
+  const kid = CAST[c], lines = [];
+  if (asleepNow(c)) {
+    lines.push(kid.sleep);
+    S.taught = S.taught || {};
+    if (R.fogs(S.run, S.st, c, S.leg)) {
+      // breath on the glass is seen and noted: a tick beside the seat, on the list and on the name at the stop
+      if (!S.breath.has(c)) { S.breath.add(c); S.flip.set(c, 1.2); }
+      lines.push('The window is white where ' + kid.name + ' breathes.');
+      // it counts as taught only when it was really drawn (see drawPanel)
+      if ((S.taught.mist || 0) < 2) lines.push({ s: 'You make a tick beside the seat: a child who breathes on the glass is one of your 23.', c: 24, p: S.mode === 'stop' ? 3 : 1, teach: 'mist' });
+    }
+    if (S.mode === 'stop') lines.push({ s: 'This is not the stop for ' + kid.name + '. Let ' + kid.name + ' sleep.', c: 32 });
+    else if ((S.taught.zz || 0) < 2) lines.push({ s: 'A sleeping child cannot answer. Ask when ' + kid.name + ' wakes.', c: 32, p: 2, teach: 'zz' });
+  } else if (c === S.run.extra && pastStop(c)) {
+    lines.push('“Beside you, Teacher. Do you not remember?”');
+    if (!quiet) { A.speak(c); S.talkT = 0.9; }
+  } else {
+    const before = lastSaid(c);
+    const o = quiet && before ? before : R.logAsk(S.log, S.run, S.st, c, S.leg);
+    S.tags.set(c, o.said);
+    const now = o.said === R.ALONE ? '“by myself”' : '“' + nm(o.said) + '”';
+    let s;
+    const again = before && before.said === o.said && !quiet;
+    if (o.said === R.ALONE) s = again ? 'By myself. I said.' : 'By myself. I had two seats.';
+    else s = again ? ['I said. Beside ' + nm(o.said) + '.', 'Beside ' + nm(o.said) + '. Still.', nm(o.said) + '. You asked me already, Teacher.'][(c + S.leg) % 3] : 'Beside ' + nm(o.said) + '. ' + kid.say;
+    const changed = before && before.said !== o.said;
+    if (changed) { s = (before.said === R.ALONE ? 'Not by myself. ' : 'Not ' + nm(before.said) + '. ') + (o.said === R.ALONE ? 'By myself.' : 'Beside ' + nm(o.said) + '.'); S.changed = S.changed || new Set(); S.changed.add(c); }
+    lines.push('“' + s + '”');
+    if (pastStop(c)) lines.push({ s: '“Teacher, was that not my stop?”', c: 27, p: 3 });
+    if (!quiet) { A.speak(c); S.talkT = 0.9; }
+    if (changed) {
+      // what the teacher saw with her own eyes: the answer changed when the seat changed
+      const was = before.said === R.ALONE ? '“by myself”' : '“' + nm(before.said) + '”';
+      if (before.mate >= 0 && before.said === before.mate) lines.push({ s: kid.name + ' beside ' + nm(before.mate) + ': ' + was + '. ' + kid.name + ' beside ' + (o.mate >= 0 ? nm(o.mate) : 'nobody') + ': ' + now + '.', c: 24 });
+      else if (o.mate >= 0 && o.said === o.mate) lines.push({ s: kid.name + ' before: ' + was + '. ' + kid.name + ' beside ' + nm(o.mate) + ': ' + now + '.', c: 24 });
+      else lines.push({ s: kid.name + ' beside ' + (before.mate >= 0 ? nm(before.mate) : 'nobody') + ': ' + was + '. ' + kid.name + ' beside ' + (o.mate >= 0 ? nm(o.mate) : 'nobody') + ': ' + now + '.', c: 24 });
+    } else {
+      const nb = notebook();
+      if (S.mode === 'leg' && S.movedKid === c && before && nb.bad.has(c)) {
+        S.movedKid = -1;
+        const others = [...nb.bad].filter(d => d !== c && S.st.seat[d] >= 0 && !asleepNow(d) && (nb.last.get(c) === d || nb.last.get(d) === c || nb.last.get(nb.last.get(c)) === d)).map(nm);
+        lines.push({ s: kid.name + ' says the same in the new seat.' + (others.length ? ' Try moving ' + others.join(' or ') + '.' : ''), c: 32, p: 1 });
+      } else if (nb.bad.has(c)) {
+        describe(nb, c).slice(0, 2).forEach((d, i) => lines.push({ s: d, c: 29, p: 2 + i }));
+        // the "move one of them" hint is counted by itself, so earlier hints cannot use it up before a seat is free
+        const canMove = S.mode === 'leg' && S.movesLeft > 0;
+        if (canMove) { S.hintMove = (S.hintMove || 0) + 1; if (S.hintMove <= 2) lines.push({ s: 'One memory is wrong. Move one of them to an empty seat and see whose answer changes.', c: 32, p: 1 }); }
+        else { S.hintN = (S.hintN || 0) + 1; if (S.hintN <= 2) lines.push({ s: S.mode === 'leg' && S.leg === 1 ? 'One memory is wrong. When a seat is free, you can move a child and ask again.' : 'One memory is wrong.', c: 32, p: 1 }); }
+      }
+    }
+  }
+  if (S.tags.size && !asleepNow(c) && S.tags.has(c)) {
+    const nb = notebook(), v = nb.last.get(c), mutual = v >= 0 && nb.last.get(v) === c;
+    S.taught = S.taught || {};
+    // what the notes mean is said the first times each kind is written, and counted only when the line was really drawn
+    if (v === R.ALONE && (S.taught.dash || 0) < 2) lines.push({ s: 'You write a dash beside the seat: “by myself”.', c: 32, p: 1, teach: 'dash' });
+    else if (v !== R.ALONE && (S.taught.tag || 0) < 2) lines.push({ s: 'You write the answer beside the seat: ' + nm(v)[0] + ' for ' + nm(v) + '.', c: 32, p: 1, teach: 'tag' });
+    else if (mutual && !nb.bad.has(c) && (S.taught.green || 0) < 2) lines.push({ s: 'Green notes: these two name each other.', c: 18, p: 1, teach: 'green' });
+    else if (nb.bad.has(c) && (S.taught.red || 0) < 2) lines.push({ s: 'Red notes: these answers cannot all be true.', c: 29, p: 1, teach: 'red' });
+  }
+  S.lines = norm(lines); S.big = ''; S.head = c;
+  legButtons();
+}
+const ansOf = v => v === R.ALONE ? '“by myself”' : nm(v);
+function moveTo(seat) {
+  const c = S.sel; if (c < 0 || S.mode !== 'leg' || walking(c)) return;
+  const carried = asleepNow(c);
+  if (S.movesLeft <= 0) { S.lines = [...S.lines.filter(l => !l.note), { s: 'Two children have changed seats. That is enough until the next stop.', c: 32, note: true }]; return; }
+  const from = S.st.seat[c], oldMate = R.mateOf(S.st, c);
+  S.st.seat[c] = seat; S.movesLeft--; A.step(); setTimeout(() => A.step(), 220);
+  say([{ s: carried ? 'You carry ' + nm(c) + ' to the other seat.' : nm(c) + ' gets up and changes seats.', c: 24 }]); S.head = c; legButtons();
+  walk(c, from, seat, () => {
+    // asked again where they sit now: the child who moved, the child left behind, the child now beside it
+    const lines = [], who = [c, oldMate, R.mateOf(S.st, c)].filter((d, i, a) => d >= 0 && a.indexOf(d) === i && S.st.seat[d] >= 0 && !asleepNow(d));
+    for (const d of who) {
+      const before = lastSaid(d), o = R.logAsk(S.log, S.run, S.st, d, S.leg);
+      S.tags.set(d, o.said);
+      if (!before) lines.push({ s: nm(d) + ': ' + ansOf(o.said) + '.', c: 27 });
+      else if (before.said === o.said) lines.push({ s: nm(d) + ' still says ' + ansOf(o.said) + '.', c: 32, p: 1 });
+      else { lines.push({ s: nm(d) + ' said ' + ansOf(before.said) + '. Now ' + nm(d) + ' says ' + ansOf(o.said) + '.', c: 24 }); S.flip.set(d, 2); S.changed = S.changed || new Set(); S.changed.add(d); }
+    }
+    if (!carried) { A.speak(c); S.talkT = 0.9; }
+    S.since.set(c, S.legT);
+    if (who.length && !lines.some(l => l.c === 24)) lines.push({ s: 'Nobody changed their answer.', c: 32, p: 2 });
+    S.lines = norm([{ s: carried ? nm(c) + ' does not wake.' : nm(c) + ' sits down.', c: 27 }, ...lines]); S.sel = c; S.head = c; S.movedKid = -1; S.plusHold = true;
+    if (keyMode) { const q = seatXY(seat); refocus = { x: q.x + 13, y: q.y + 14 }; }
+    legButtons();
+  });
+}
+// a child walks through the bus: out of its seat into the aisle, along the aisle, and into a seat or out by the door
+// Along a bench it goes in front of whoever sits there, between their knees and the seats of the next row: PAST points lower than a sitting child.
+const AISLE = 73, PAST = 12;
+const inRow = w => Math.abs(w.x - AISLE) > 0.5;
+function walk(c, from, to, done) {
+  const a = seatXY(from), ay = a.y + SIT, pts = [[a.x + 3, ay], [a.x + 3, ay + PAST], [AISLE, ay + PAST]];
+  if (to < 0) pts.push([AISLE, 174]);
+  else { const b = seatXY(to), by = b.y + SIT; pts.push([AISLE, by + PAST], [b.x + 3, by + PAST], [b.x + 3, by]); }
+  S.walkers.push({ c, from, pts, i: 0, x: pts[0][0], y: pts[0][1], wait: S.walkers.filter(w => w.out).length * 0.45, out: to < 0, done });
+}
+const onSteps = w => w.out && w.y > 150 && !inRow(w);
+function stepWalkers(dt) {
+  for (const w of S.walkers) {
+    if (w.wait > 0) { w.wait -= dt * (S.rush ? 3 : 1); continue; }
+    let left = (onSteps(w) ? 45 : 95) * dt * (S.rush ? 2.5 : 1);
+    while (left > 0 && w.i < w.pts.length - 1) {
+      const [tx, ty] = w.pts[w.i + 1], dx = tx - w.x, dy = ty - w.y, d = Math.hypot(dx, dy);
+      if (d <= left) { w.x = tx; w.y = ty; w.i++; left -= d; } else { w.x += dx / d * left; w.y += dy / d * left; left = 0; }
+    }
+    if (w.i >= w.pts.length - 1) { w.gone = true; if (w.done) w.done(); }
+  }
+  S.walkers = S.walkers.filter(w => !w.gone);
+}
+
+// ---------- a stop
+function arrive() {
+  S.mode = 'stop'; S.atStop = S.leg; S.sel = -1; S.moving = -1; S.stay = new Set(); S.stopPhase = 0;
+  S.leavers = R.leaversAt(S.run, S.st, S.leg);
+  S.waiting = S.leavers.filter(c => c !== S.run.extra);       // one grown-up for each of these
+  S.groups = S.waiting.map(() => 0);
+  // every grown-up has a place on the pavement and a look, given when the bus first stands here. After "Go back" the ones
+  // whose child is still on the bus stand where they stood, looking as they looked: the one who was left waiting is the one who still waits
+  if (S.slotLeg !== S.leg) { S.slotLeg = S.leg; S.slotOf = new Map(S.waiting.map((c, i) => [c, i])); S.slotN = S.waiting.length; }
+  A.setScene({ engine: 0.25, rain: [0.7, 0.7, 0.6, 0.45, 0.3][S.leg], indicator: true, hum: false });
+  A.stopChime();
+  S.lines = []; S.big = ''; S.head = -1; S.stayNote = -1; S.twoAt = -1; S.after = null; S.smileC = -1;
+  // the umbrellas are counted as the bus stands: one number under each grown-up, one tick each, the same sound as a counted head
+  S.umbN = 0; S.umbT = 0.9; S.guard = Math.max(S.guard, 0.9 + 0.3 * S.waiting.length);
+  stopButtons();
+}
+const slotAt = g => { const k = S.slotOf ? S.slotOf.get(S.waiting[g]) : undefined; return k === undefined ? g : k; };
+function stepUmbrellas(dt) {
+  if (S.mode !== 'stop' || S.stopPhase !== 0 || S.umbN >= S.waiting.length || S.showList) return;
+  S.umbT -= dt; if (S.umbT > 0) return;
+  S.umbN++; S.umbT = 0.3; A.tick(S.umbN);
+  // one grown-up fewer than names: the bus goes quiet for a moment, and the doors wait with it
+  if (S.umbN === S.waiting.length && S.waiting.length !== S.leavers.length) { A.silence(2.5); S.guard = Math.max(S.guard, 1.6); }
+}
+// at a stop, a child on the list who is touched can be kept with a button; the names in the panel do the same
+function stopButtons() {
+  if (S.mode !== 'stop' || S.stopPhase !== 0) return;
+  const c = S.head, b = [];
+  if (c >= 0 && S.leavers.includes(c) && !asleepNow(c)) b.push({ label: S.stay.has(c) ? 'Let go' : 'Keep ' + nm(c), fn: () => toggleStay(c, true) });
+  b.push({ label: 'Open doors', fn: openDoors });
+  S.buttons = b;
+}
+function wake(c) { S.woken.add(c); S.stayNote = -1; S.sel = c; S.head = c; A.speak(c); S.talkT = 0.9; S.lines = norm(['“Mm? Is it my stop?”', nm(c) + ' is awake and will get off here.']); stopButtons(); }
+// a child leaves by the door: it walks down the aisle, and only then stands outside with a grown-up
+function leave(c) {
+  const from = S.st.seat[c]; S.st.seat[c] = -1;
+  walk(c, from, -1, () => {
+    const i = S.waiting.indexOf(c);
+    if (i >= 0) S.groups[i] = Math.max(1, S.groups[i]); else S.noHand = c;
+    // nobody came for this one: it takes the nearest hand that already holds a child, or walks off alone.
+    // If it is outside before the others, it takes the first hand that holds a child.
+    if (S.noHand >= 0) {
+      const j = S.groups.findIndex(g => g >= 1);
+      if (j >= 0) { S.groups[j] = 2; S.twoAt = j; S.twoKids = [S.waiting[j], S.noHand]; S.twoSlot = slotAt(j); S.noHand = -1; }
+      else if (!S.walkers.some(w => w.out && !w.gone && w.c !== S.noHand)) { S.groups.lone = true; S.noHand = -1; }
+    }
+  });
+}
+function toggleStay(c, keepHead) {
+  if (asleepNow(c)) wake(c);                                  // wake a sleeping child: now it stands with the others
+  else {
+    if (S.stay.has(c)) S.stay.delete(c); else S.stay.add(c);
+    if (!keepHead) S.head = -1;
+    S.stayNote = S.stay.has(c) ? c : -1;                      // the panel says what this means
+  }
+  A.select(); stopButtons();
+}
+// the doors are open and a child on the list is still asleep: a touch wakes it and it runs out
+function lateWake(c) {
+  S.woken.add(c); A.speak(c); leave(c);
+  S.lines = norm([{ s: nm(c) + ': “Mm? Is it my stop?”', c: 24 }, nm(c) + ' wakes up and goes out to a grown-up.']);
+}
+function stopTouch(c) { S.stayNote = -1; if (asleepNow(c) && S.leavers.includes(c)) wake(c); else { select(c); stopButtons(); } }
+function openDoors() {
+  R.logStop(S.log, S.run, S.st, S.leg);
+  A.doorOpen(); A.setScene({ indicator: false });
+  const lines = []; const gone = [];
+  for (const c of S.leavers) if (!S.stay.has(c) && !asleepNow(c)) gone.push(c);
+  const seatOf = S.st.seat.slice();
+  S.umbN = S.waiting.length; S.groups = S.waiting.map(() => 0); S.twoAt = -1; S.noHand = -1; S.closing = false;
+  // every child in the same line, with the same pause, also the one nobody came for: the children sit and wait in plain sight, so the order must not tell who that is
+  // from the front bench to the back, the aisle seat before the window seat, well apart: nobody walks into anybody
+  const order = gone.slice().sort((a, b) => (S.st.seat[a] >> 2) - (S.st.seat[b] >> 2) || (R.isWindow(S.st.seat[a]) ? 1 : 0) - (R.isWindow(S.st.seat[b]) ? 1 : 0));
+  for (const c of order) leave(c);
+  const realGone = gone.filter(c => c !== S.run.extra);
+  if (realGone.length) {
+    // Jun leaves a paper boat and Wren a stone: when one of them gets off, that one speaks, and the thing lies on the seat afterwards
+    const giver = realGone.find(c => c === 9 || c === 22), b = giver !== undefined ? giver : realGone[Math.floor(Math.random() * realGone.length)];
+    lines.push({ s: nm(b) + ': “' + CAST[b].bye + '”', c: 24, p: 2 });
+    // the thing is named where it is left; the line is owed until it has really been drawn (see drawPanel), here or on a later road
+    if (b === giver) { S.gifts = S.gifts || new Map(); S.gifts.set(seatOf[b], b === 9 ? 'boat' : 'stone'); S.giftOwed = S.giftOwed || new Set(); S.giftOwed.add(b); lines.push({ s: b === 9 ? 'Jun leaves a paper boat on the seat.' : 'Wren leaves a grey stone on the seat.', c: 32, p: 1, gift: b }); }
+  }
+  if (gone.length === 1 && !realGone.length) lines.push('One child gets off alone and walks past the umbrellas.');
+  else if (gone.length) lines.push(gone.length === 1 ? 'One child goes out to a grown-up.' : gone.length + ' children go out to their grown-ups.');
+  else lines.push('Nobody gets off.');
+  const zzLeft = S.leavers.filter(c => asleepNow(c) && S.st.seat[c] >= 0);
+  if (zzLeft.length) lines.push({ s: names(zzLeft) + (zzLeft.length > 1 ? ' are still asleep. A touch wakes them.' : ' is still asleep. A touch wakes ' + nm(zzLeft[0]) + '.'), c: 25 });
+  const held = [...S.stay].filter(c => c !== S.run.extra);
+  if (held.length === 1) lines.push({ s: nm(held[0]) + ': “But that is my stop.”', c: 29 }, { s: 'You say: “Not yet. Stay in your seat.”', p: 3 });
+  else if (held.length) lines.push({ s: names(held) + ': “But that is my stop.”', c: 29 });
+  S.smileC = S.stay.has(S.run.extra) ? S.run.extra : -1;
+  if (S.stay.has(S.run.extra)) lines.push({ s: nm(S.run.extra) + ': “Yes, Teacher.”', c: 29 }, { s: 'No question. A small smile.', p: 1 });
+  S.stopPhase = 1; S.lines = norm(lines); S.head = -1; S.sel = -1;
+  const bye = lines.find(l => l.p === 2);
+  const close = () => {
+    S.autoClose = 0;
+    A.doorClose(); A.setScene({ engine: 0.5 });
+    S.walkers = S.walkers.filter(w => { if (w.out && w.done) w.done(); return !w.out; });      // doors closed by hand while a child is still in the aisle: it is outside now
+    if (!R.onBus(S.st).length) { if (S.leg >= R.STOPS) return ending(); S.leg++; return startLeg(); }
+    S.countNo = 3;
+    for (const c of S.stay) if (S.st.seat[c] >= 0) S.keptEver.add(c);
+    startCount(['The doors close. You count the heads.']);
+  };
+  // nobody held back and no sleeper left behind: nothing to decide here, so the doors close by themselves after a moment, and no button is shown
+  S.closeFn = close; S.autoClose = S.stay.size || zzLeft.length ? 0 : 2.4; S.doorT = 0; S.rush = false;
+  S.closeSay = !!(S.autoClose && gone.length);      // "The doors close behind the last child." is said when the last child is out (see step)
+  S.buttons = S.autoClose ? [] : [{ label: 'Close the doors', fn: () => { if (!S.walkers.length) return close(); S.closing = S.rush = true; S.buttons = []; } }];      // children still inside hurry out first, then the doors close: nobody vanishes from a seat
+       // counted from the moment the last child is out (see step)
+}
+
+// ---------- endings
+function ending() {
+  S.mode = 'end'; S.atStop = 0; S.sel = -1; S.big = ''; S.head = -1; S.after = null; S.walkers = [];
+  const x = S.run.extra, X = nm(x), left = R.onBus(S.st), kept = left.filter(c => c !== x), extraHeld = S.st.seat[x] >= 0;
+  const k0 = kept.length ? nm(kept[0]) : '', xs = S.run.stop[x];
+  // each beat: its lines, and the picture that belongs to them ('lamp': the dark bus, 'two': the stop where it got off)
+  let title, beats;
+  const B = (pic, ...lines) => Object.assign(lines, { pic });
+  if (extraHeld && !kept.length) {
+    title = 'ALL PRESENT';
+    beats = [
+      B('lamp', 'Last Houses. The doors close. Twenty-three children are at home.', 'One is here. ' + X + ' sits under the last lamp and looks at you. Not afraid. Not tired.'),
+      B('lamp', X + ': “You counted very well, Teacher.”', X + ': “See you on Monday.”'),
+      B('lamp', 'You look down at your list. It has 23 names now, in your own handwriting. ' + X + ' is not on it.', { s: 'When you look up, the seat is empty. The lamp is still on.', c: 24, gone: true }),
+    ];
+  } else if (extraHeld) {
+    title = 'TO BE SURE';
+    beats = [
+      B('lamp', kept.some(c => S.keptEver.has(c)) ? 'Last Houses. You kept ' + (kept.length + 1) + ' children on the bus, to be sure.' : 'Last Houses. ' + (kept.length + 1) + ' children are still on the bus.'),
+      B('lamp', names(kept) + (kept.length > 1 ? ' cry' : ' cries') + ' a little. You will drive back. ' + (kept.length > 1 ? 'Grown-ups are' : 'A grown-up is') + ' still standing at a dark stop.'),
+      B('lamp', X + ' does not cry.', X + ': “It is all right, Teacher. You can count me too.”'),
+    ];
+  } else if (!kept.length) {
+    title = 'TWENTY-FOUR';
+    beats = [
+      B('lamp', 'Last Houses. The bus is empty. Every child went home.', 'You left with 23. Twenty-four went home.'),
+      B('two', ...(S.twoKids ? ['At ' + STOPNAMES[xs] + ' a grown-up came for one child and walked away with two.', 'Nobody looked surprised.'] : ['At ' + STOPNAMES[xs] + ' one child got off when nobody was waiting, and walked away down the dark road.', 'Nobody called after ' + X + '.'])),
+      B('lamp', 'Tonight, in one house, there is one more plate on the table.'),
+    ];
+  } else {
+    title = 'THE WRONG ONE';
+    beats = [
+      B('lamp', 'Last Houses. ' + names(kept) + (kept.length > 1 ? ' are' : ' is') + ' still on the bus.'),
+      B('lamp', k0 + ': “Teacher? Can I go home now?”', kept.length > 1 ? 'You take them home yourself, one by one. They are fine. A little late.' : 'You take ' + k0 + ' home yourself. ' + k0 + ' is fine. A little late.'),
+      B('two', 'But ' + X + ' got off at ' + STOPNAMES[xs] + (S.twoKids ? '. A grown-up came for one child and walked away with two.' : '. Nobody was waiting. ' + X + ' walked away down the dark road.'), kept.some(c => S.keptEver.has(c)) ? (kept.length > 1 ? 'You kept the wrong ones.' : 'You kept the wrong one.') : 'The wrong one went home.'),
+    ];
+  }
+  beats.push(B('first', 'It was ' + X + '.', S.autoFirst ? 'At the first count ' + X + ' was number ' + S.first[x] + '.' : 'At your first count you touched ' + X + ' and said “' + S.first[x] + '”.', X + ' answered: “' + CAST[x].here + '”', { s: 'From that moment your list had 24 names.', c: 24 }));
+  // the last picture: the child whose memory was bent, and the child it really sat beside this morning.
+  // Taken from what the player was told if they asked; else from the bench the extra child sat on at the start.
+  const told = S.log.said.find(e => e.said === x && e.c !== x);
+  const M = told ? told.c : S.run.seat0.indexOf(R.mateSeat(S.run.seat0[x])), P = S.run.partner[M];
+  S.pairM = M; S.pairP = P; S.pairTold = !!told; S.morning = null;
+  beats.push(B('pair',
+    { s: P >= 0 ? 'This morning ' + nm(M) + ' sat beside ' + nm(P) + '.' : 'This morning ' + nm(M) + ' sat alone, with two seats.', c: 24 },
+    { s: X + ' is not in this picture. Count them: 23.', c: 29 }));
+  S.endTitle = title; S.endX = x;
+  lastRide = { name: X, c: x, won: title === 'ALL PRESENT' };
+  A.setScene({ engine: 0, rain: 0.3, indicator: false, hum: false, breathing: 0, lamp: 0.6 });
+  let i = 0;
+  const show = () => {
+    const last = i === beats.length - 1;
+    S.picture = beats[i].pic; S.endStop = S.picture === 'two' ? xs : 0;
+    if (S.picture === 'first') { S.big = ''; A.note(0); setTimeout(() => A.note(3), 500); }
+    else A.note([4, 2, 1, 0][i % 4]);
+    S.lines = beats[i].map(l => typeof l === 'string' ? { s: l, c: 27 } : l);
+    if (S.lines.some(l => l.gone)) { S.ghostSeat = S.st.seat[x]; S.st.seat[x] = -1; }
+    S.buttons = [last ? { label: 'On to Monday', fn: () => { newGame(1 + Math.floor(Math.random() * 9999)); } } : { label: 'Go on', fn: () => { i++; show(); } }];      // after the last picture: Monday's bus
+  };
+  show();
+}
+
+// ---------- one frame
+let hits = [], focus = -1, keyMode = false, refocus = null, stale = false, queue = [];
+const BH = 21, BY = 157;
+function button(label, x, y, w, fn, dim) {
+  // a button that rests for a moment after the screen changed is drawn dim: what looks live is live
+  const rest = S.guard > 0, off = dim || rest;
+  rect(x, y, w, BH, 28); rect(x + 1, y + 1, w - 2, BH - 2, 31); frame(x, y, w, BH, off ? 28 : 27);
+  text(label, x + Math.round((w - textW(label)) / 2), y + ((BH - 7) >> 1), off ? 28 : 15);
+  if (rest && !dim && S.guard0 > 0.45) rect(x + 2, y + BH - 3, Math.round((w - 4) * Math.max(0, 1 - S.guard / S.guard0)), 1, 32);
+  hits.push({ x, y, w, h: BH, fn, btn: true });
+}
+const doorsOpen = () => S.mode === 'stop' && S.stopPhase === 1;
+function drawBus(dt) {
+  T = pix; pix.fill(0, 0, W * H); lit.fill(0);
+  const stopOn = S.mode === 'stop', moving = S.mode !== 'stop' && S.mode !== 'end' && !(S.mode === 'count' && S.countNo > 2);
+  rect(0, 0, BUSW, H, 2);
+  rect(68, 0, 30, H, 5); if (!morningPic()) for (let y = 2; y < 172; y += 4) { px(69 + (y * 7) % 27, y, 2); px(70 + (y * 13) % 25, y + 2, 28); }
+  rect(0, 0, BUSW, 4, 26);                                        // back wall
+  rect(0, 172, BUSW, 8, 26);                                      // front: the step and the door, where the aisle ends
+  // the door: two leaves that slide apart; when they are open the light of the stop falls up the aisle
+  const open = doorsOpen(), dk = S.doorK === undefined ? 0 : S.doorK;
+  const drawFront = () => {
+    rect(0, 172, BUSW, 8, 26); rect(66, 172, 34, 8, 28); rect(68, 173, 30, 7, open || dk > 0 ? 24 : 28);
+    const half = Math.round(15 * (1 - dk)); for (const lx of [68, 98 - half]) if (half > 0) rect(lx, 173, half, 7, 28);
+    if (half > 0) { rect(68 + half - 1, 173, 1, 7, 26); rect(98 - half, 173, 1, 7, 26); }
+  };
+  drawFront();
+  for (let s = 0; s < 24; s += 2) { const p = seatXY(s); rect(p.x, p.y + 1, 52, 27, 4); rect(p.x + 1, p.y + 2, 24, 25, 3); rect(p.x + 27, p.y + 2, 24, 25, 3); rect(p.x + 1, p.y + 2, 50, 2, 4); for (const sx of [p.x + 1, p.x + 27]) { px(sx, p.y + 4, 4); px(sx + 23, p.y + 4, 4); px(sx, p.y + 26, 4); px(sx + 23, p.y + 26, 4); } }
+  // windows with rain; the wall under each window is where the teacher's note for that seat goes
+  const PANE = 16;
+  for (let r = 0; r < 6; r++) for (const wx of [1, 152]) {
+    const wy = 4 + (5 - r) * RH + 2; rect(wx, wy, 14, PANE, morningPic() ? 30 : 1); if (morningPic()) { rect(wx, wy + 10, 14, 6, 18); rect(wx + 2 + (r * 5) % 7, wy + 9, 5, 1, 18); continue; }      // daylight in the glass, no rain
+    for (let k = 0; k < 3; k++) { const h = Math.sin(r * 9.1 + wx + k * 3.3) * 43758.5; const yy = ((S.t * (30 + k * 7) + k * 9 + r * 5) % PANE) | 0; px(wx + (((h - Math.floor(h)) * 14 + yy * 0.45) | 0) % 14, wy + yy, 25); }      // single drops that run aslant down the glass
+  }
+  const lampOn = [], sleepOn = [], fogPx = [], mistPx = [], drawnPx = []; walkerPx = []; walkerSeen = []; let numGrow = -1;
+  // far house lights go by in the glass while the bus moves (front of the bus is at the bottom, so they drift up)
+  if (moving) for (let k = 0; k < 6; k++) { const wx = k & 1 ? 152 : 1, y = H - ((S.t * (11 + k * 4) + k * 67) % (H + 60)) | 0, x = wx + 2 + (k * 5) % 11; if (y >= 6 && y < 170 && (y - 6) % RH < PANE) { px(x, y, 24); fogPx.push(y * W + x); if (k % 3 === 0) { px(x + 1, y, 19); fogPx.push(y * W + x + 1); } } }
+  // children
+  const drawKid = (c, x, y, sl, lampK) => {
+    const blink = ((S.t * 1.3 + c * 0.37) % 4) < 0.12;
+    face(x, y, 1, CAST[c], { asleep: sl, blink, talk: S.sel === c && S.talkT > 0 && ((S.t * 8 | 0) & 1), smile: S.smileC === c && S.mode === 'stop' && S.stopPhase === 1 });
+  };
+  // a child on its feet: head and shoulders as in the seat, and under them a body and two legs that step; a sleeping child is carried in two hands
+  const drawWalker = w => {
+    const sl = asleepNow(w.c), stepK = (S.t * 7 | 0) & 1, x = Math.round(w.x);
+    // the last part of the way out is down the steps at the door: the child goes down step by step, behind the front of the bus
+    const y = onSteps(w) ? 150 + Math.floor((w.y - 150) / 6) * 6 : Math.round(w.y) - (sl ? 0 : stepK);
+    const sh = CAST[w.c].look.shirt, T0 = T; T = WSCR;
+    rect(x + 4, y + 22, 12, 4, sh);
+    if (sl) { rect(x + 1, y + 20, 3, 3, 7); rect(x + 16, y + 20, 3, 3, 7); }      // your hands
+    else { rect(x + 5, y + 26, 4, stepK ? 3 : 2, 2); rect(x + 11, y + 26, 4, stepK ? 2 : 3, 2); rect(x + 5, y + 26 + (stepK ? 3 : 2), 4, 1, 26); rect(x + 11, y + 26 + (stepK ? 2 : 3), 4, 1, 26); }
+    drawKid(w.c, x, y, sl); T = T0;
+    const rowEnd = inRow(w) ? 4 + 28 * Math.floor((w.y - 4) / 28) + RH : H;      // along a bench the seats of the next row hide the legs
+    for (let yy = Math.max(0, y - 8); yy < Math.min(H, y + 34); yy++) for (let xx = Math.max(0, x - 6); xx < Math.min(BUSW, x + 28); xx++) { const at = yy * W + xx, v = WSCR[at]; if (v) { WSCR[at] = 0; const lane = xx >= 68 && xx < 98; if (!lane && yy >= rowEnd) continue; T[at] = v; if (yy < 172) { walkerPx.push(at); if (lane) walkerSeen.push(at); } } }
+    lampOn.push({ x: x - 3, y: y - SIT, k: 0.7 });
+  };
+  for (let c = 0; c < 24; c++) {
+    const s = seatNow(c); if (s < 0 || (!firstPic() && walking(c))) continue;
+    const p = seatXY(s), sl = asleepNow(c);
+    // a sleeper at a window rests its head against the glass; one at the aisle leans on its neighbour
+    const lean = !sl || firstPic() ? 0 : R.isWindow(s) ? (s % 4 === 0 ? -2 : 2) : sitterAt(R.mateSeat(s)) >= 0 ? (s & 1 ? -2 : 2) : 0;
+    drawKid(c, p.x + 3 + lean, p.y + SIT + (sl ? 1 : 0), sl);
+    // a child not yet counted waits in the same even, low light as a sleeper
+    const lamp = S.lampLv[c];
+    if (morningPic()) { /* daylight: no lamps */ } else if (lamp >= 0.1) lampOn.push({ x: p.x, y: p.y, k: lamp, seat: true, z: sl }); else sleepOn.push({ x: p.x, y: p.y, z: sl });
+    if (R.isWindow(s) && sl && R.fogs(S.run, S.st, c, S.leg)) {
+      // breath on the glass: a soft patch at the height of the sleeper's mouth; it grows after the child falls asleep and moves with the breathing
+      const left = s % 4 === 0, wx = left ? 1 : 152, wy = p.y + 2, grow = Math.min(1, (S.legT - (S.since.get(c) || 0)) / 3);
+      // on the pane with the number written by a finger the breath spreads over the whole pane, so that the whole number
+      // stands clear in it; a small patch covered half of the 4 and neither could be read
+      const num = s === S.drawAt && !firstPic(), breathe = Math.sin(S.t * 1.45 + c * 1.7);
+      const cx = num ? wx + 7 : wx + (left ? 9 : 5), cy = num ? wy + 7.6 : wy + 9.5, rx = (num ? 6.6 : 4.4) * grow, ry = (num ? 7 + 0.4 * breathe : 5 + 0.7 * breathe) * grow;      // only the height moves, so the patch keeps its shape
+      if (num) numGrow = grow;
+      if (rx > 0.6) for (let j = 1; j < PANE - 1; j++) for (let i = 1; i < 13; i++) {
+        const dx = (wx + i + 0.5 - cx) / rx, dy = (wy + j + 0.5 - cy) / ry, d = num ? dx * dx * dx * dx + dy * dy * dy * dy : dx * dx + dy * dy;
+        if (d < 1) { px(wx + i, wy + j, 30); mistPx.push((wy + j) * W + wx + i); }
+      }
+    }
+  }
+  // a number written with a finger on a wet window: 24. Pale on clear glass, clear where breath has misted the glass.
+  // (24 small figures were tried first, then a tally: testers and an inspector took both for a fault in the picture.)
+  if (S.drawAt >= 0 && !firstPic()) {
+    const p = seatXY(S.drawAt), wx = S.drawAt % 4 === 0 ? 1 : 152, wy = p.y + 2, set = new Set();
+    const D2 = ['.###.', '#...#', '....#', '....#', '...#.', '..#..', '.#...', '#....', '#####'], D4 = ['...#.', '..##.', '.#.#.', '#..#.', '#..#.', '#####', '...#.', '...#.', '...#.'];
+    [D2, D4].forEach((g, k) => g.forEach((row, j) => { for (let i = 0; i < 5; i++) if (row[i] === '#') set.add((wy + 3 + j) * W + wx + 1 + k * 7 + i); }));
+    let wiped = 0;
+    for (const at of set) { if (pix[at] === 30) { pix[at] = 1; drawnPx.push(at); wiped++; } else { pix[at] = 30; fogPx.push(at); } }
+    // for a test: frames in which a part of the number lies in settled breath and a part outside it
+    if (numGrow >= 1 && wiped > 0 && wiped < set.size) window.__numMixed++;
+  }
+  // children on their feet, in front of those who sit; the one nearer the front of the bus is in front of the other
+  for (const w of S.walkers.filter(w => !(w.wait > 0)).sort((a, b) => a.y - b.y)) drawWalker(w);
+  drawFront();      // the front of the bus hides a child that goes down the steps
+  // small things left on a seat for you
+  if (S.gifts && !firstPic()) for (const [s, what] of S.gifts) if (sitterAt(s) < 0 && s !== S.ghostSeat) {
+    const p = seatXY(s), gx = p.x + 9, gy = p.y + 22;
+    if (what === 'boat') { rect(gx + 3, gy - 5, 1, 5, 15); rect(gx + 4, gy - 4, 1, 4, 15); rect(gx + 5, gy - 3, 1, 3, 15); rect(gx + 6, gy - 2, 1, 2, 15); rect(gx - 1, gy, 10, 1, 15); rect(gx, gy + 1, 8, 1, 15); rect(gx + 1, gy + 2, 6, 1, 27); }
+    else { rect(gx + 1, gy - 1, 6, 1, 28); rect(gx, gy, 8, 2, 28); rect(gx + 1, gy + 2, 6, 1, 28); rect(gx + 2, gy, 2, 1, 30); }
+    rect(gx - 1, gy + 3, 10, 1, 4);      // its shadow on the seat
+    if (S.mode !== 'end') lampOn.push({ x: p.x, y: p.y, k: 0.45 });      // in the dark bus of the ending only the last lamp is on
+  }
+  // light: lamps over waking children, street lamps and passing cars outside, the light of the stop
+  const amb = morningPic() ? 1 : S.mode === 'end' && !firstPic() ? 0.12 : 0.27;
+  for (let y = 0; y < H; y++) for (let x = 0; x < BUSW; x++) lit[y * W + x] = amb;
+  const lk = S.lampK === undefined ? 1 : S.lampK;
+  if (S.mode === 'end' && S.ghostSeat >= 0 && !firstPic()) lampOn.push(seatXY(S.ghostSeat));
+  for (const p of lampOn) {
+    const cx = p.x + 13, cy = p.y + 9;
+    for (let y = Math.max(0, p.y + 1); y < Math.min(H, cy + 19); y++) for (let x = Math.max(0, cx - 15); x < Math.min(BUSW, cx + 15); x++) {
+      const d = ((x - cx) * (x - cx) * 1.3 + (y - cy) * (y - cy)) / 300; if (d < 1) lit[y * W + x] += 1.15 * lk * (p.k === undefined ? 1 : p.k) * (1 - d);
+    }
+  }
+  if (moving) for (let side = 0; side < 2; side++) {
+    // street lamps go by: front to back, left side then right side
+    const ph = (S.t * 0.36 + side * 0.5) % 1, y0 = 215 - ph * 290;
+    for (let y = Math.max(6, y0 - 20 | 0); y < Math.min(162, y0 + 20); y++) if ((y - 6) % RH < PANE) { const k = 1 - Math.abs(y - y0) / 20; for (let i = 0; i < 14; i++) lit[y * W + (side ? 152 : 1) + i] += 0.7 * k * k; }      // only in the glass: a band across the bus read as a fault
+  }
+  if (S.sweep >= 0) {
+    const y0 = 210 - S.sweep * 250;
+    for (let y = Math.max(6, y0 - 16 | 0); y < Math.min(162, y0 + 16); y++) if ((y - 6) % RH < PANE) { const k = 1 - Math.abs(y - y0) / 16; for (const wx of [1, 152]) for (let i = 0; i < 14; i++) lit[y * W + wx + i] += 0.8 * k; }
+    S.sweep += dt / 2.2; if (S.sweep > 1) { S.sweep = -1; S.nextSweep = 9 + Math.random() * 12; }
+  } else if (moving) { S.nextSweep -= dt; if (S.nextSweep < 0) S.sweep = 0; }
+  for (const i of fogPx) lit[i] = Math.max(lit[i], 0.8);
+  for (const i of mistPx) lit[i] = 0.75;
+  for (const i of drawnPx) lit[i] = 0.3;
+  // at a stop the street lamp shines in through the windows on the door side; through the open door it falls up the aisle
+  if (stopOn) for (let y = 0; y < H; y++) for (let x = 0; x < BUSW; x++) lit[y * W + x] += 0.1 + 0.16 * (y / H);
+  if (dk > 0) for (let y = 60; y < H; y++) { const k = (y - 60) / 120, half = 15 + (1 - k) * 4; for (let x = Math.max(0, 83 - half | 0); x < 83 + half; x++) lit[y * W + x] += 0.95 * dk * k * k; }
+  // a sleeping child sits in one even, low light: the whole seat takes exactly one shade, so no dots fall on the face
+  for (const p of lampOn) if (p.seat && (lk < 0.97 || p.k < 0.97)) {
+    const q = Math.max(p.z ? 0.75 : 0.5, Math.round(Math.min(1, lit[(p.y + 12) * W + p.x + 13]) * LV) / LV);
+    for (let y = p.y + 2; y < p.y + 27; y++) for (let x = p.x + 1; x < p.x + 25; x++) lit[y * W + x] = q;
+  }
+  for (const p of sleepOn) {
+    const q = p.z ? 0.75 : Math.max(0.5, Math.min(0.75, Math.round(lit[(p.y + 12) * W + p.x + 13] * LV) / LV));
+    for (let y = p.y + 2; y < p.y + 27; y++) for (let x = p.x + 1; x < p.x + 25; x++) lit[y * W + x] = q;
+  }
+}
+// what stands behind each stop, dark against the sky: 1 the mill, 2 the church, 3 the orchard, 4 the last houses
+function drawPlace(x, w, gy, place) {
+  const D = 0, WIN = 19;
+  const roof = (rx, ry, rw) => { for (let i = 0; i < rw / 2; i++) rect(rx + i, ry - i - 1, rw - 2 * i, 1, D); };
+  if (place === 1) {
+    rect(x + 6, gy - 16, 30, 16, D); roof(x + 6, gy - 16, 30); rect(x + 40, gy - 27, 4, 27, D); rect(x + 39, gy - 28, 6, 2, D);
+    rect(x + 13, gy - 10, 2, 3, WIN); rect(x + 26, gy - 7, 2, 3, WIN);
+    rect(x + w - 34, gy - 8, 24, 8, D); roof(x + w - 34, gy - 8, 24);
+  } else if (place === 2) {
+    rect(x + w - 50, gy - 13, 36, 13, D); roof(x + w - 50, gy - 13, 36);
+    rect(x + w - 22, gy - 22, 9, 22, D); for (let i = 0; i < 5; i++) rect(x + w - 22 + i, gy - 23 - i * 2, 9 - 2 * i, 2, D);
+    rect(x + w - 41, gy - 9, 2, 5, WIN); rect(x + w - 35, gy - 9, 2, 5, WIN); rect(x + w - 29, gy - 9, 2, 5, WIN);
+    rect(x + 10, gy - 6, 18, 6, D); roof(x + 10, gy - 6, 18);
+  } else if (place === 3) {
+    for (let k = 0; k < 6; k++) { const tx = x + 9 + k * 25 + (k % 2) * 3, th = 14 + (k * 5) % 7; rect(tx, gy - th + 4, 2, th - 4, D); ell(tx + 1, gy - th, 7 + k % 2, 6, D); }
+  } else {
+    rect(x + 8, gy - 9, 16, 9, D); roof(x + 8, gy - 9, 16); rect(x + 12, gy - 6, 2, 3, WIN);
+    rect(x + 30, gy - 7, 13, 7, D); roof(x + 30, gy - 7, 13); rect(x + 37, gy - 5, 2, 3, WIN);
+    for (let fx = x + 50; fx < x + w - 4; fx += 5) rect(fx, gy - 3, 1, 3, D);
+    rect(x + 50, gy - 3, w - 54, 1, D);
+  }
+}
+const COATS = [5, 4, 11, 32, 12, 28], TALL = [13, 15, 12, 14, 16, 13], GSKIN = [7, 6, 8, 7, 9, 6], GHAIR = [10, 11, 10, 12, 10, 13], UMB = [16, 21, 20, 19, 17, 22];
+// a small figure in a child's own colours, feet on the line gy
+function smallKid(cx, gy, c) {
+  if (c === undefined || c < 0) { rect(cx - 1, gy - 9, 3, 3, 32); rect(cx - 2, gy - 6, 5, 4, 32); }
+  else { const L = CAST[c].look; rect(cx - 1, gy - 9, 3, 3, 6 + L.skin); rect(cx - 1, gy - 10, 3, 1, L.hood || L.cap ? L.shirt : L.beanie ? 16 : 10 + L.hair); rect(cx - 2, gy - 6, 5, 4, L.shirt); }
+  px(cx - 1, gy - 2, 26); px(cx + 1, gy - 2, 26); px(cx - 1, gy - 1, 26); px(cx + 1, gy - 1, 26);
+}
+function drawStopPicture(x, y, w, h, groups, counted, o = {}) {
+  // groups: for each waiting grown-up, how many children stand with them now (0, 1 or 2)
+  // counted: how many umbrellas the teacher has counted so far; each counted one has its number on the pavement under it
+  // o.place: which stop; o.kids: for each grown-up, which children those are, so each small figure wears its own colours
+  // o.away: the grown-ups are seen from behind, walking off, hand in hand with their children
+  // o.slot: for each grown-up, its place and look as first seen at this stop; o.of: how many stood there then
+  const gy = y + h - 9, grown = groups.length, of = o.of || grown, slot = o.slot || (g => g);
+  const gap = Math.min(23, (w - 18) / Math.max(1, of)), x0 = x + (w - gap * (of - 1)) / 2;
+  rect(x, y, w, h - 9, 1); rect(x, gy, w, 9, 26);
+  drawPlace(x, w, gy, o.place || 1);
+  // far rain
+  for (let k = 0; k < 14; k++) px(x + ((k * 41 + (S.t * 22 | 0)) % w), y + ((k * 17 + (S.t * 40 | 0)) % (h - 10)), 5);
+  // the street lamp stands between two of the people; its light falls in a cone, soft at the edges
+  const lx = Math.round(x + w / 2 + (of % 2 ? gap / 2 : 0));
+  for (let j = 3; j < h - 9; j++) { const half = 2 + j * 0.95; for (let i = -half | 0; i <= half; i++) { const X = lx + i; if (X < x || X >= x + w) continue; if (Math.abs(i) < half * 0.7) px(X, y + j, 2); } }
+  rect(lx, y + 3, 1, h - 12, 28); rect(lx - 3, y, 7, 1, 28); rect(lx - 2, y + 1, 5, 2, 24);
+  for (let g = 0; g < grown; g++) {
+    const sl = slot(g), gx = Math.round(x0 + (o.of ? sl : g) * gap), k = sl % 6, tall = TALL[k], top = gy - tall, coat = COATS[k];
+    // the umbrella, well above the head, its stick in a raised hand
+    ell(gx + 1, top - 9, 9, 5, UMB[k], 0, top - 9); for (let i = -6; i <= 8; i += 4) px(gx + i, top - 9, 26);
+    rect(gx + 4, top - 9, 1, 11, 28);
+    rect(gx - 2, top - 4, 4, 3, o.away ? GHAIR[k] : GSKIN[k]); rect(gx - 2, top - 5, 4, 1, GHAIR[k]);
+    rect(gx - 3, top - 1, 6, tall - 1, coat); rect(gx - 4, top + 5, 8, tall - 7, coat);
+    rect(gx + 3, top + 1, 2, 2, coat); px(gx + 4, top + 1, GSKIN[k]);                       // the arm and the hand on the stick
+    rect(gx - 2, gy - 2, 2, 2, 26); rect(gx + 1, gy - 2, 2, 2, 26);
+    const mine = o.kids ? o.kids(g) : [];
+    // a child stands close, under the umbrella, a hand in the grown-up's hand
+    if (groups[g] >= 1) { smallKid(gx + 7, gy, mine[0]); px(gx + 5, gy - 5, GSKIN[k]); }
+    if (groups[g] >= 2) { smallKid(gx - 7, gy, mine[1]); px(gx - 5, gy - 5, GSKIN[k]); }
+    if (counted !== null && g < counted) { const str = String(g + 1); text(str, gx - (textW(str) >> 1), gy + 1, 24); }
+  }
+  // a child nobody came for: alone under the lamp, or walking off past the waiting grown-ups
+  if (groups.lone) smallKid(grown ? x + w - 5 : lx + 9, gy, o.kids ? o.kids(0)[0] : undefined);
+  // near rain, over everything
+  for (let k = 0; k < 12; k++) { const rx = x + ((k * 37 + (S.t * 60 | 0)) % w), ry = y + ((k * 23 + (S.t * 90 | 0)) % (h - 11)); px(rx, ry, 25); px(rx, ry + 1, 25); }
+}
+// the photo from this morning: the bus, and the whole class in two rows in front of it. All 24 are on it.
+function drawPhoto(x, y, w, h) {
+  rect(x, y, w, h, 27); rect(x + 2, y + 2, w - 4, h - 4, 25); rect(x + 2, y + h - 14, w - 4, 12, 28);
+  // the bus stands on its wheels behind the class, longer than the two rows of children
+  rect(x + 5, y + 6, w - 10, 24, 16); rect(x + 5, y + 6, w - 10, 2, 15); for (let i = 0; i < 7; i++) rect(x + 10 + i * 18, y + 10, 13, 7, 1);
+  for (const cx of [x + 11, x + w - 12]) { ell(cx, y + 31, 4, 4, 26); rect(cx - 1, y + 30, 2, 2, 28); }
+  const order = S.photoOrder || (S.photoOrder = [...Array(24).keys()].sort((a, b) => ((a * 7 + S.seed) % 24) - ((b * 7 + S.seed) % 24)));
+  for (let i = 0; i < 24; i++) { const back = i < 12, k = i % 12; smallKid(x + 21 + k * 9 + (back ? 4 : 0), y + h - (back ? 8 : 3), order[i]); }
+}
+const HEAD_Y = 3;
+function drawHeader() {
+  // where the bus is, in words: the name of the stop, and which stop of the four it is
+  let left = 'ALL PRESENT', right = S.mode === 'count' && S.countNo <= 2 ? 'left with: 23' : '', col = 15;
+  if (S.mode === 'leg') { left = 'To ' + STOPNAMES[S.leg]; right = 'stop ' + S.leg + ' of 4'; col = 32; }
+  else if (S.mode === 'stop' || (S.mode === 'count' && S.countNo > 2)) { left = STOPNAMES[S.leg]; right = 'stop ' + S.leg + ' of 4'; col = 24; }
+  else if (S.mode === 'end') { left = morningPic() ? 'This morning' : firstPic() ? S.endTitle : S.endStop ? STOPNAMES[S.endStop] : STOPNAMES[4]; col = firstPic() && !morningPic() ? 29 : 32; }
+  text(left, PX, HEAD_Y, col); if (right) text(right, PX + PW - textW(right), HEAD_Y, 32);
+  rect(PX, HEAD_Y + 10, PW, 1, 28);      // one line lower: the tails of y and p touched the rule
+}
+function drawPanel() {
+  T = ui; ui.fill(0);
+  rect(BUSW, 0, W - BUSW, H, 31); rect(BUSW, 0, 1, H, 26);
+  drawHeader();
+  let y = 16, lines = S.lines;
+  if (S.mode === 'stop') {
+    drawStopPicture(PX, y, PW, 38, S.groups, S.stopPhase === 0 ? S.umbN : null, { place: S.atStop, slot: slotAt, of: S.slotN, kids: g => g === S.twoAt ? S.twoKids : S.groups.lone ? [S.run.extra] : [S.waiting[g]] }); y += 40;
+    if (S.stopPhase === 0) {
+      // the two numbers to compare stand side by side at every stop; the second one counts up as the umbrellas are counted
+      const done = S.umbN >= S.waiting.length, bad = done && S.waiting.length !== S.leavers.length;
+      text('On the list: ' + S.leavers.length, PX, y, 24); if (done || S.umbN > 0) text('Umbrellas: ' + S.umbN, PX + PW - textW('Umbrellas: 6'), y, bad ? 29 : done ? 24 : 32); y += 11;
+      S.leavers.forEach((c, i) => {
+        const bx = PX + (i % 3) * 49, by = y + (i / 3 | 0) * 14, st = S.stay.has(c), zz = asleepNow(c);
+        // the same colours as the frames in the bus: yellow gets off here, blue sleeps, white stays in the seat
+        rect(bx, by, 47, 13, st ? 15 : zz ? 25 : 24); rect(bx + 1, by + 1, 45, 11, st ? 15 : 31);
+        text(nm(c), bx + 3, by + 2, st ? 26 : zz ? 32 : 15);
+        if (S.breath.has(c)) text('✓', bx + 30, by + 2, st ? 26 : 30);
+        if (zz) text('z', bx + 40, by + 1, 25);
+        // a finger needs more than the 13 points of the box: the upper row also takes a touch just above it, the lower row just below it
+        // (nothing else to touch is there: the two numbers above, a line of words below). The box of the keys stays the drawn box.
+        const rows = Math.ceil(S.leavers.length / 3), row = i / 3 | 0;
+        hits.push({ x: bx, y: by, w: 47, h: 13, up: row === 0 ? (rows > 1 ? 7 : 4) : 0, dn: row === rows - 1 ? (rows > 1 ? 7 : 3) : 0, fn: () => toggleStay(c) });
+      });
+      y += 14 * Math.ceil(S.leavers.length / 3) + 3;
+      const zz = S.leavers.filter(c => asleepNow(c)), held = [...S.stay];
+      const zline = { s: zz.length > 2 ? 'A touch wakes a sleeper.' : 'A touch wakes ' + names(zz) + '.', c: 25 };
+      const uline = bad ? { s: 'One grown-up for each child. Not tonight.', c: 29 } : { s: 'One grown-up for each child.', c: 32 };      // the stop clue, said at every stop
+      // the act that decides the game, said at every stop, and beside it that a face can still be asked: two different touches
+      const kline = { s: 'Touch a face to ask, a name to keep a child on the bus.', c: 27 };
+      const hline = held.length ? { s: names(held) + (held.length > 1 ? ' stay' : ' stays') + ' in the seat and will not get off here.', c: 15 } : null;
+      if (S.stayNote >= 0 && hline) lines = [hline, { s: 'Touch the name again to let ' + (held.length > 1 ? 'a child' : nm(held[0])) + ' go.', c: 32, p: 1 }];
+      else if (S.head >= 0 && lines.length) {
+        const canKeep = S.leavers.includes(S.head) && !asleepNow(S.head);      // then the Keep button is on the screen and says it
+        lines = [{ s: nm(S.head) + ': ' + lines[0].s, c: 27 }, ...lines.slice(1).map(l => ({ ...(typeof l === 'string' ? { s: l } : l), p: l.p || 4 })), ...(zz.length ? [{ ...zline, p: 1 }] : []), canKeep ? { ...uline, p: bad ? 0 : 5 } : { ...kline, p: 5 }, canKeep ? { ...kline, p: 7 } : { ...uline, p: bad ? 0 : 6 }];
+      }
+      else lines = [...(zz.length ? [zline] : []), { ...uline, p: bad ? 0 : 1 }, kline, ...(hline ? [{ ...hline, p: 2 }] : [])];
+      if (!done) lines = [{ s: 'You count the umbrellas.', c: 32 }];
+    }
+  } else if (S.big) { const sc = 5, w = textW(S.big, sc); text(S.big, PX + ((PW - w) / 2 | 0), 22, S.bigCol, sc); y = 74; }
+  else if (S.head >= 0 && S.mode === 'leg') {
+    rect(PX, y, 44, 48, 2); face(PX + 2, y + 3, 2, CAST[S.head], { asleep: asleepNow(S.head), talk: S.talkT > 0 && ((S.t * 8 | 0) & 1) });
+    text(nm(S.head), PX + 50, y + 4, 24);
+    if (asleepNow(S.head)) text('asleep', PX + 50, y + 16, 25);
+    else if (S.tags.has(S.head)) { text('says:', PX + 50, y + 16, 32); text(S.tags.get(S.head) === R.ALONE ? 'by myself' : nm(S.tags.get(S.head)), PX + 50, y + 27, 27); }
+    y += 52;
+  }
+  else if (S.mode === 'leg' && S.leg === 3) { drawPhoto(PX, y, PW, 44); y += 48; }
+  if (S.mode === 'end' && S.picture) {
+    if (S.picture === 'two') { drawStopPicture(PX, y, PW, 44, S.twoKids ? [2] : Object.assign([], { lone: true }), null, { place: S.run.stop[S.run.extra], away: true, slot: () => S.twoSlot || 0, kids: () => S.twoKids || [S.run.extra] }); y += 48; }
+    else if (S.picture === 'first' || S.picture === 'pair') {
+      const who = S.picture === 'pair' ? S.pairM : S.endX;
+      rect(PX, y, 44, 48, 2); face(PX + 2, y + 3, 2, CAST[who], {});
+      if (S.picture === 'first') { text(nm(who), PX + 50, y + 4, 24); text('number ' + S.first[who], PX + 50, y + 16, 32); text('the first count', PX + 50, y + 27, 32); }      // beside the face: next to a long title there is no room
+      else { text(nm(who), PX + 50, y + 4, 24); text(S.pairTold ? 'said tonight:' : 'would say:', PX + 50, y + 16, 32); text(nm(S.endX), PX + 50, y + 27, 29); }
+      y += 52;
+    }
+  }
+  const fitted = fitLines(lines, BY - 1 - y); S.shown = fitted.map(l => l.s);
+  for (const l of fitted) if (l.teach && !l.seen) { l.seen = true; S.taught[l.teach] = (S.taught[l.teach] || 0) + 1; }      // S.shown: what is really on the screen, for tests
+  // a line that is said once counts as said only when it was really drawn
+  for (const l of fitted) { if (l.gift !== undefined && S.giftOwed) S.giftOwed.delete(l.gift); if (l.hum) S.humSaid = true; }
+  YMAX = BY - 1; for (const l of fitted) y = para(l.s, PX, y, l.c) + 2; YMAX = 999;
+  // buttons
+  // the last button is the way forward: it always sits at the right, the others share the left
+  const n = S.buttons.length; S.buttonAt = [];
+  if (n === 1) { button(S.buttons[0].label, PX, BY, PW, S.buttons[0].fn); S.buttonAt.push({ x: PX + PW / 2, y: BY + 10 }); }
+  else if (n > 1) {
+    const mainW = 80, leftW = PW - mainW - 3, k = n - 1; let bx = PX;
+    const ws = S.buttons.slice(0, k).map(b => textW(b.label) + 8), spare = leftW - (k - 1) * 3 - ws.reduce((a, b) => a + b, 0);
+    S.buttons.forEach((b, i) => { const bw = i < k ? ws[i] + Math.floor(spare / k) : mainW; if (i === k) bx = PX + PW - mainW; button(b.label, bx, BY, bw, b.fn, b.dim); S.buttonAt.push({ x: bx + bw / 2, y: BY + 10 }); bx += bw + 3; });
+  }
+}
+function notebook() {
+  const last = new Map(); for (const e of S.log.said) last.set(e.c, e.said);
+  const bad = new Set(), alone = [];
+  for (const [c, p] of last) {
+    if (p === R.ALONE) { alone.push(c); continue; }
+    if (last.has(p) && last.get(p) !== c) { bad.add(c); bad.add(p); if (last.get(p) >= 0) bad.add(last.get(p)); }
+  }
+  if (alone.length > 1) alone.forEach(c => bad.add(c));
+  return { last, bad };
+}
+// a frame of short strokes: "this is the child the answer names"
+function dashFrame(x, y, w, h, c) { for (let i = 0; i < w; i++) if ((i >> 1) & 1) { px(x + i, y, c); px(x + i, y + h - 1, c); } for (let j = 0; j < h; j++) if ((j >> 1) & 1) { px(x, y + j, c); px(x + w - 1, y + j, c); } }
+function drawBusOverlay() {
+  T = ui;
+  const nb = notebook(), endPic = firstPic();
+  const noteAt = (s, str, bg, fg, blink) => {
+    const q = slotXY(s); if (blink) [bg, fg] = [fg, bg];
+    // a letter with a tick: the letter on its card, the tick beside it on the wall, so the two are not read as one word
+    if (str.length === 2 && str[1] === '✓') { const w = textW(str[0]); rect(q.x, q.y, 8, 10, bg); text(str[0], q.x + ((8 - w) >> 1) + (str[0] === 'I' ? 1 : 0), q.y + 1, fg); text('✓', q.x + 9, q.y + 1, 30); return; }
+    const w = textW(str); rect(q.x, q.y, 13, 10, bg); text(str, q.x + ((13 - w) >> 1) + (str === 'I' ? 1 : 0), q.y + 1, fg);
+  };
+  const canMove = S.mode === 'leg' && S.sel >= 0 && !S.plusHold && !walking(S.sel) && S.st.seat[S.sel] >= 0 && S.leg > 1;
+  for (let c = 0; c < 24; c++) {
+    const s = seatNow(c); if (s < 0 || (!endPic && walking(c))) continue; const p = seatXY(s), name = plate(c), sl = asleepNow(c);
+    const leaving = S.mode === 'stop' && S.stopPhase === 0 && S.leavers.includes(c);
+    const late = S.mode !== 'end' && pastStop(c) && !(S.mode === 'stop' && S.stopPhase === 0 && S.leavers.includes(c));     // still here after its own stop: the name is in red pencil
+    rect(p.x + 1, p.y + 18, 24, 10, 31); rect(p.x + 1, p.y + 18, 24, 1, CAST[c].look.shirt);
+    text(name, p.x + 13 - (textW(name) >> 1), p.y + 19, late ? 29 : sl || S.lampLv[c] < 0.5 ? 32 : 15);
+    if (endPic) {
+      if (S.picture === 'first') noteAt(s, String(S.first[c]), c === S.run.extra ? 29 : 27, c === S.run.extra ? 15 : 26);
+      const me = c === S.run.extra, pair = S.picture === 'pair' && (c === S.pairM || c === S.pairP);
+      if (me && ((S.t * 2) | 0) & 1) frame(p.x, p.y, CW, RH, 29);
+      if (pair) frame(p.x, p.y, CW, RH, 24);
+    }
+    if (S.mode === 'count') {
+      const m = S.marks.get(c);
+      // each counted head keeps its number on the note beside its seat, so the faces stay in view
+      // (in the count down the last head gets no number: there is none left for it)
+      if (m && !(S.countNo === 2 && m === 24)) noteAt(s, S.countNo === 2 ? String(24 - m) : String(m), 27, 26, S.flashC === c && S.flashT > 0 && ((S.t * 12 | 0) & 1));
+      if (!S.auto && !S.countDone) hits.push({ x: p.x, y: p.y, w: CW, h: RH, fn: () => { if (S.monday < 0) countTap(c); else if (S.mondayLit) S.mondayGo = Math.min(S.mondayGo, 0.05); /* a touch on Monday's bus: the count starts now */ }, count: c });
+      // the head being counted by a count that runs by itself; and, in the count down, the one head that is left
+      if (S.auto && S.pointer === c) frame(p.x, p.y, CW, RH, 24);
+      if (!S.auto && !S.countDone && S.countNo === 2 && S.n === 23 && !m && ((S.t * 2.5 | 0) & 1)) frame(p.x, p.y, CW, RH, 24);
+    } else if (S.mode === 'leg') {
+      hits.push({ x: p.x, y: p.y, w: CW, h: RH, fn: () => select(c), kid: c });
+    } else if (S.mode === 'stop' && S.stopPhase === 0) {
+      // yellow: gets off here. blue: on the list and asleep. white corners: you keep this one in its seat
+      if (leaving && S.stay.has(c)) { for (const [ax, ay] of [[0, 0], [CW - 4, 0], [0, RH - 1], [CW - 4, RH - 1]]) rect(p.x + ax, p.y + ay, 4, 1, 15); for (const [ax, ay] of [[0, 0], [CW - 1, 0], [0, RH - 4], [CW - 1, RH - 4]]) rect(p.x + ax, p.y + ay, 1, 4, 15); }
+      else if (leaving) frame(p.x, p.y, CW, RH, sl ? 25 : 24);
+      hits.push({ x: p.x, y: p.y, w: CW, h: RH, fn: () => stopTouch(c) });
+    } else if (S.mode === 'stop' && S.stopPhase === 1 && sl && S.leavers.includes(c)) {
+      frame(p.x, p.y, CW, RH, 25); hits.push({ x: p.x, y: p.y, w: CW, h: RH, fn: () => lateWake(c) });
+    }
+    if (S.sel === c && S.mode === 'leg') frame(p.x, p.y, CW, RH, 24);
+    else if (S.sel === c && S.mode === 'stop' && S.stopPhase === 0 && !leaving) frame(p.x, p.y, CW, RH, 15);
+    else if (S.sel >= 0 && S.mode === 'leg' && nb.last.get(S.sel) === c) dashFrame(p.x, p.y, CW, RH, 24);
+    else if (S.mode === 'leg' && S.mondayLit && c === S.mondayC && S.lines.some(l => l.monday)) dashFrame(p.x, p.y, CW, RH, 24);      // the child the yellow line on the first road speaks of
+    text(name, p.x + 13 - (textW(name) >> 1), p.y + 19, late ? 29 : !morningPic() && (sl || S.lampLv[c] < 0.5) ? 32 : 15);      // the name once more, over any frame
+    if (S.mode === 'leg' || S.mode === 'stop') {
+      const tick = S.breath.has(c), blink = S.flip.get(c) > 0 && ((S.t * 6 | 0) & 1);
+      if (nb.last.has(c)) {
+        const v = nb.last.get(c), ch = (v === R.ALONE ? '-' : nm(v)[0]) + (tick ? '✓' : '');
+        const mutual = v >= 0 && nb.last.get(v) === c, done = v >= 0 && goneHome(v);
+        noteAt(s, ch, nb.bad.has(c) ? 29 : mutual ? 18 : 27, nb.bad.has(c) || mutual ? 15 : 26, blink);
+        // the child it names has gone home: the letter is crossed out, as the names on the list are
+        if (done) { const q = slotXY(s); rect(q.x, q.y + 5, tick ? 8 : 13, 1, mutual || nb.bad.has(c) ? 26 : 32); }      // a level stroke from edge to edge of the card, in another shade than the letter: in the letter's own shade an N read as an H, and a slanting stroke read as a scribble
+      } else if (tick) noteAt(s, '✓', 31, 30, blink);
+      if (sl) text('z', p.x + 2 + (((S.t + c) % 2) | 0), p.y + 1 - (((S.t * 0.5 + c) % 2) | 0), 25);
+    }
+  }
+  // empty seats a chosen child can move to
+  if (canMove) for (let s = 0; s < 24; s++) if (R.childAt(S.st, s) < 0 && !S.walkers.length) {
+    const p = seatXY(s); if (S.movesLeft > 0) text('+', p.x + 11, p.y + 9, ((S.t * 1.5) | 0) & 1 ? 24 : 28);
+    hits.push({ x: p.x, y: p.y, w: CW, h: RH, fn: () => moveTo(s), seat: s });
+  }
+  // the last lamp, over the seat the words speak of
+  if (S.mode === 'end' && !firstPic() && S.endTitle === 'ALL PRESENT') { const ls = S.ghostSeat >= 0 ? S.ghostSeat : S.st.seat[S.run.extra]; if (ls >= 0) { const p = seatXY(ls); rect(p.x + 1, p.y - 1, 24, 1, 28); rect(p.x + 2, p.y, 22, 1, 24); } }      // a flat lamp in the ceiling, as wide as the seat and clear of the head: a small one read as a hat
+  // a child walking down the aisle is in front of the paper notes, not under them
+  for (const at of walkerPx) ui[at] = 0;
+  { let n = 0; for (const at of walkerSeen) if (ui[at]) n++; if (n > window.__cardOver) window.__cardOver = n; }
+}
+function drawList() {
+  T = ui; rect(0, 0, W, H, 31); rect(14, 6, W - 28, H - 12, 27); frame(14, 6, W - 28, H - 12, 26); rect(22, 25, W - 44, 1, 25);
+  text('MY LIST', 22, 13, 26); text('school trip, bus home', 70, 13, 28); text('children: 24', W - 22 - textW('children: 24'), 13, 26);
+  for (let st = 1; st <= 4; st++) {
+    const x = 22 + (st - 1) * 70; text(STOPNAMES[st], x, 31, 29);
+    let y = 44; for (let c = 0; c < 24; c++) if (S.run.stop[c] === st) {
+      text(nm(c), x + 4, y, 26);
+      if (S.st.seat[c] < 0) rect(x + 2, y + 4, textW(nm(c)) + 4, 1, 28);      // a pencil line in grey: an ink line made blots of the names
+      else if (S.run.stop[c] < S.leg || (S.mode !== 'stop' && S.mode !== 'leg' && S.run.stop[c] <= S.leg && S.countNo > 2)) text('on bus', x + 34, y, 29);
+      else if (S.breath.has(c)) text('✓', x + 34, y, 28);
+      y += 13;
+    }
+  }
+  if (S.listNote) para(S.listNote, 22, 128, 29, 180); else para(S.breath.size ? '24 names. A tick: you saw that child breathe on the glass.' : '24 names.', 22, 128, 26, 190);
+  hits.length = 0;
+  button('Close', 222, 148, 76, () => { S.showList = false; A.page(); const f = S.afterList; S.afterList = null; if (f) f(); });
+}
+let lastT = 0;
+const FRAME_MS = params.has('fps') ? 1000 / Math.max(1, +params.get('fps')) - 3 : 30;   // ?fps=8 keeps test browsers light
+function frameLoop(now) {
+  requestAnimationFrame(frameLoop);
+  if (now - lastT < FRAME_MS) return;
+  // up to 0.2 s a frame, so a slow machine (or a test at 6 frames a second) still runs in real time
+  const dt = Math.min(0.2, (now - lastT) / 1000 || 0.033); lastT = now;
+  step(dt);
+}
+function step(dt) {
+  S.t += dt; S.legT += dt; if (S.talkT > 0) S.talkT -= dt; if (S.guard > (S.guardWas || 0)) S.guard0 = S.guard; if (S.guard > 0) S.guard -= dt; S.guardWas = S.guard; if (S.flashT > 0) S.flashT -= dt;
+  for (const [c, t] of S.flip) { if (t - dt <= 0) S.flip.delete(c); else S.flip.set(c, t - dt); }
+  stepWalkers(dt); stepUmbrellas(dt);
+  // the doors slide: open in a third of a second, shut a little slower
+  S.doorK = Math.max(0, Math.min(1, (S.doorK || 0) + (doorsOpen() ? dt * 3 : -dt * 2)));
+  // Monday's bus: one head is lit before any count, and that child answers. Then stillness, and the count runs by itself.
+  // The lit head and its line stay through the count and on the first road, so a look at any moment finds them.
+  if (S.mondayGo > 0) { S.mondayGo -= dt; if (S.mondayGo <= 0) { S.monday = -1; say([mondayLine(), 'You count them. It goes quickly now.']); S.auto = { order: seatOrder(), i: 0, t: 0.4 }; } }
+  if (S.after && !S.showList) { S.after.t -= dt; if (S.after.t <= 0) { const f = S.after.fn; S.after = null; f(); S.guard = Math.max(S.guard, 0.5); } }
+  if (S.mode === 'count' && S.auto && !S.showList) { S.auto.t -= dt; if (S.auto.t <= 0) { if (S.auto.i < S.auto.order.length) { countTap(S.auto.order[S.auto.i++]); if (S.mode !== 'count') S.auto = null; else S.auto.t = S.auto.i < S.auto.order.length ? 0.1 : 0.9; /* the last number stays a moment */ } else { S.auto = null; finishCount(); } } }
+  if (S.mode === 'stop' && S.stopPhase === 1) S.doorT = (S.doorT || 0) + dt;
+  if (S.mode === 'stop' && S.stopPhase === 1 && S.autoClose > 0 && !S.showList && !S.walkers.length) {
+    if (S.closeSay) { S.closeSay = false; S.lines.push({ s: 'The doors close behind the last child.', c: 32, p: 3 }); }
+    S.autoClose -= dt * (S.rush ? 4 : 1); if (S.autoClose <= 0) { S.closeFn(); S.guard = 0.7; } }
+  if (S.closing && S.mode === 'stop' && !S.showList && !S.walkers.length) { S.closing = false; S.closeFn(); S.guard = 0.7; }
+  if (S.lampK < 1) S.lampK = Math.min(1, S.lampK + dt * 0.22);
+  // the first count paints the light: the bus is dark until you touch a head, then that child's lamp comes on
+  // the count down starts in the dark again, so a lit head always means a counted head. A child that falls asleep on the road loses its lamp slowly.
+  for (let c = 0; c < 24; c++) { const want = (S.mode === 'count' && S.countNo <= 2 && !S.countDone && !S.marks.has(c) && !(S.mondayLit && c === S.mondayC)) || asleepNow(c) ? 0 : 1, down = S.mode === 'leg' && want === 0 ? 0.9 : 6; S.lampLv[c] += Math.max(-dt * down, Math.min(dt * 6, want - S.lampLv[c])); }
+  hits = [];
+  drawBus(dt); drawPanel(); drawBusOverlay();
+  if (S.showList) drawList();
+  if (keyMode && hits.length && refocus) { let bd = 1e9; hits.forEach((g, i) => { const d = Math.abs(g.x + g.w / 2 - refocus.x) + Math.abs(g.y + g.h / 2 - refocus.y); if (d < bd) { bd = d; focus = i; } }); }
+  else if (keyMode && hits.length && (focus < 0 || focus >= hits.length)) { focus = 0; hits.forEach((h, i) => { if (h.btn) focus = i; }); }
+  refocus = null;
+  if (keyMode && focus >= 0 && focus < hits.length) { const h = hits[focus]; T = ui; frame(h.x - 1, h.y - 1, h.w + 2, h.h + 2, 15); }
+  if ((stale || queue.length) && !onTheWay()) { stale = false; const q = queue; queue = []; for (const f of q) f(); }
+  for (let i = 0, y = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
+    const u = ui[i];
+    if (u) { out[i] = SHADE[LV][u]; continue; }
+    const l = Math.min(LV, lit[i] * LV); let lv = l | 0; if (lv < LV && l - lv > BAYER[(y & 3) * 4 + (x & 3)]) lv++;
+    out[i] = SHADE[lv][pix[i]];
+  }
+  ctx.putImageData(img, 0, 0);
+}
+window.__step = step;
+window.__end = () => ending();
+window.__count = c => countTap(c);
+window.__dbg = () => ({ focus, keyMode, hits: hits.map(h => ({ x: h.x, y: h.y, w: h.w, h: h.h })) });
+
+// ---------- input: mouse, touch, keys
+function fit() {
+  const dpr = window.devicePixelRatio || 1;
+  const k = Math.max(1, Math.floor(Math.min(innerWidth * dpr / W, innerHeight * dpr / H))) / dpr;
+  cv.style.width = W * k + 'px'; cv.style.height = H * k + 'px';
+  // put the picture on whole device pixels too, or a screen set to 125% or 150% smears it
+  cv.style.position = 'absolute';
+  cv.style.left = Math.max(0, Math.round((innerWidth - W * k) / 2 * dpr)) / dpr + 'px';
+  cv.style.top = Math.max(0, Math.round((innerHeight - H * k) / 2 * dpr)) / dpr + 'px';
+}
+addEventListener('resize', fit); fit();
+function at(e) { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+function hitAt(p) { for (let i = hits.length - 1; i >= 0; i--) { const h = hits[i]; if (p.x >= h.x && p.x < h.x + h.w && p.y >= h.y - (h.up || 0) && p.y < h.y + h.h + (h.dn || 0)) return h; } return null; }
+let down = false;
+// one press acts on one screen: after a press that changed something, the next press waits until the new picture is drawn
+// a child is changing seats: a press made now waits until the child has sat down and the answers are on the screen
+const onTheWay = () => S.mode === 'leg' && S.walkers.length > 0;
+function act(h) { h.fn(); stale = true; if (h.btn) S.guard = Math.max(S.guard, 0.18); }
+function press(p) {
+  if (stale || onTheWay()) { queue.push(() => press(p)); return; }
+  if (hurry()) { stale = true; return; }
+  const h = hitAt(p); if (h && !(h.btn && S.guard > 0)) { if (h.count === undefined) A.select(); act(h); }
+}
+cv.addEventListener('pointerdown', e => { e.preventDefault(); A.start(); keyMode = false; down = true; press(at(e)); });
+cv.addEventListener('pointermove', e => {
+  if (!down) return; const h = hitAt(at(e)); if (!h) return;
+  if (S.mode === 'count' && h.count !== undefined) h.fn();
+  else if (S.mode === 'leg' && S.moving < 0 && h.kid !== undefined && h.kid !== S.sel) h.fn();      // a slide over the heads asks each child in turn
+});
+addEventListener('pointerup', () => { down = false; A.start(); });
+addEventListener('touchend', () => A.start(), { passive: true });
+addEventListener('click', () => A.start());
+// a bus left in a background tab goes quiet, and comes back when the tab does
+document.addEventListener('visibilitychange', () => A.setMuted(document.hidden));
+// where the arrow keys take the focus: the nearest thing in that direction, things straight ahead first
+function navFrom(from, dir) {
+  const f = hits[from], fx = f.x + f.w / 2, fy = f.y + f.h / 2; let best = -1, bd = 1e9;
+  hits.forEach((h, i) => { if (i === from) return; const dx = Math.max(h.x + 4, Math.min(h.x + h.w - 4, fx)) - fx, dy = Math.max(h.y + 4, Math.min(h.y + h.h - 4, fy)) - fy; const along = dx * dir[0] + dy * dir[1], across = Math.abs(dx * dir[1]) + Math.abs(dy * dir[0]); if (along <= 0) return; const d = along + across * 2.5; if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+window.__nav = navFrom;
+// the first key of a ride: the opening line speaks of keys, not of touch, and the head under the box is counted
+function firstKey() {
+  if (S.mode !== 'count' || S.countNo !== 1 || S.auto || S.n || S.autoFirst) return;
+  S.lines = norm(['Night bus home from the school trip.', 'This morning you left with 23 children.', 'Count them. Move over each head with the arrow keys.']);
+  const h = hits[focus]; if (h && h.count !== undefined) h.fn();
+}
+addEventListener('keydown', e => { const k = e.key; if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab', 'Enter', ' '].includes(k)) e.preventDefault(); key(k); });
+function key(k) {
+  const e = { key: k, preventDefault() { } };
+  A.start();
+  if (stale || onTheWay()) { queue.push(() => key(k)); return; }
+  const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], a: [-1, 0], d: [1, 0], w: [0, -1], s: [0, 1] }[e.key];
+  if (dir) {
+    e.preventDefault(); keyMode = true;
+    if (focus < 0 || focus >= hits.length) { focus = 0; firstKey(); return; }
+    const best = navFrom(focus, dir);
+    if (best >= 0) {
+      focus = best;
+      // in a count by hand, moving the box onto a head counts it, as a slide of the finger does
+      const h = hits[focus]; if (S.mode === 'count' && h.count !== undefined) h.fn();
+    }
+  } else if (e.key === 'Tab' && hits.length) {          // Tab jumps to the way-forward button
+    e.preventDefault(); keyMode = true; let b = -1; hits.forEach((h, i) => { if (h.btn) b = i; }); if (b >= 0) focus = b;
+  } else if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault(); keyMode = true; if (hurry()) { stale = true; return; }
+    if (focus < 0 || focus >= hits.length) { focus = 0; return; }
+    const h = hits[focus], cx = h.x + h.w / 2, cy = h.y + h.h / 2;
+    if (h.btn && S.guard > 0) return;
+    act(h);
+    // keep the box on the same place after the screen changes; done when the next picture is drawn, because only then is it known what can be pressed
+    refocus = { x: cx, y: cy };
+  }
+}
+
+newGame(params.has('seed') ? +params.get('seed') : 1 + Math.floor(Math.random() * 9999));
+requestAnimationFrame(frameLoop);
+
+// ---------- a phone held upright. The game needs the wide picture, so that page asks for a turn of the phone.
+// Above the order it shows the bus as it is at this moment (the same points in the same light) and the
+// line the game begins with, in the game's own letters. It only reads what the game has drawn: nothing here touches the game,
+// and on a wide screen none of it runs: the page then holds exactly what it held before, the second picture is not even made.
+// Until the first bus is drawn the page is the plain line of words it always was, so the first thing on the screen comes no
+// later than before.
+try {
+  const turn = document.getElementById('turn'), upMq = matchMedia('(orientation: portrait) and (max-width: 600px)');
+  if (!turn) throw 0;
+  const UW = BUSW, UH = 242, UBY = 46;
+  let up = null, upCtx = null, upImg, upOut, upOn = false, upLoop = 0, upT = -1, upSeen = false;
+  const upFit = () => {
+    const dpr = window.devicePixelRatio || 1, k = Math.max(1, Math.floor(Math.min((innerWidth - 8) * dpr / UW, (innerHeight - 8) * dpr / UH))) / dpr;
+    up.style.width = UW * k + 'px'; up.style.height = UH * k + 'px';
+  };
+  // one line of the game's letters, centred: drawn on a spare sheet by the game's own text(), then copied
+  const upText = (s, y, c, sc) => {
+    const w = textW(s, sc), h = FONT_H * sc, sheet = new Uint8Array(W * H), T0 = T; T = sheet; text(s, 0, 0, c, sc); T = T0;
+    const im = upCtx.createImageData(w, h), o = new Uint32Array(im.data.buffer);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const v = sheet[j * W + i]; if (v) o[j * w + i] = SHADE[LV][v]; }
+    upCtx.putImageData(im, (UW - w) >> 1, y);
+  };
+  // the names under the seats and your notes are part of the bus; the open list lies over all of it and is left out
+  const upBus = () => {
+    const list = S.showList;
+    for (let i = 0, y = 0; y < H; y++) for (let x = 0; x < BUSW; x++, i++) {
+      const at = y * W + x, u = list ? 0 : ui[at];
+      if (u) { upOut[i] = SHADE[LV][u]; continue; }
+      const l = Math.min(LV, lit[at] * LV); let lv = l | 0; if (lv < LV && l - lv > BAYER[(y & 3) * 4 + (x & 3)]) lv++;
+      upOut[i] = SHADE[lv][pix[at]];
+    }
+    upCtx.putImageData(upImg, 0, UBY);
+    if (!upSeen) { upSeen = true; turn.textContent = ''; turn.appendChild(up); window.__upBus = performance.now(); }      // the picture takes the place of the words
+  };
+  const upSet = () => {
+    if (upMq.matches === upOn) return;
+    upOn = upMq.matches; const id = ++upLoop; if (!upOn) return;
+    if (!upCtx) {
+      up = document.createElement('canvas'); up.id = 'up'; up.width = UW; up.height = UH; up.style.cursor = 'default';
+      up.setAttribute('role', 'img'); up.setAttribute('aria-label', 'You left with 23. Count them. Please turn your phone sideways.');
+      upCtx = up.getContext('2d'); upImg = upCtx.createImageData(BUSW, H); upOut = new Uint32Array(upImg.data.buffer);
+      upText('You left with 23.', 0, 27, 2); upText('Count them.', 22, 27, 2); upText('Please turn your phone sideways.', 233, 32, 1);
+      window.__upFirst = performance.now();
+    }
+    upFit(); upT = -1;
+    const loop = () => {
+      if (id !== upLoop) return;
+      requestAnimationFrame(loop);
+      if (S.t > 0 && S.t !== upT) { upT = S.t; upBus(); }
+    };
+    if (S.t > 0) { upT = S.t; upBus(); }      // turned in the middle of play: the bus is there at once
+    requestAnimationFrame(loop);
+  };
+  if (upMq.addEventListener) upMq.addEventListener('change', upSet); else upMq.addListener(upSet);
+  addEventListener('resize', () => { upSet(); if (upOn) upFit(); });
+  upSet();
+} catch (e) { const d = document.getElementById('turn'); if (d) d.textContent = 'Please turn your phone sideways.'; }      // whatever fails here, the page is the plain line of words again
+
+</script>
+</body>
+</html>

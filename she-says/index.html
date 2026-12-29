@@ -1,0 +1,1828 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>She Says</title>
+<meta name="description" content="You are ten. It is parents' evening. Your mother has no English, your teacher has nothing else, and every sentence goes through you. Pencil words can be changed.">
+<!-- link preview: before uploading, replace FINAL ADDRESS (three times) by the public address of this folder, without a slash at the end -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="She Says">
+<meta property="og:description" content="You are ten, and you interpret your own parents' evening. Pencil words can be changed.">
+<meta property="og:url" content="https://pavel-rp.github.io/small-games/she-says/">
+<meta property="og:image" content="https://pavel-rp.github.io/small-games/she-says/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://pavel-rp.github.io/small-games/she-says/share.jpg">
+<meta name="theme-color" content="#f3efe4">
+<meta name="color-scheme" content="light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23f3efe4'/%3E%3Cpath d='M10 14h44v26H30l-10 10v-10H10z' fill='%23fff' stroke='%23333a4d' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M18 24h28M18 32h16' stroke='%23b9b3a4' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M36 32h10' stroke='%23c2452f' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+html,body{margin:0;height:100%;background:#f3efe4;overflow:hidden;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+body{position:fixed;inset:0;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+canvas{position:absolute;left:0;top:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+#sa{position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+#live{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+noscript{position:fixed;inset:0;display:grid;place-items:center;font:16px/1.4 Georgia,serif;color:#333a4d}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" role="application" aria-label="She Says, a story you play. Left and right choose a pencil word, up, down or space change it, Enter says the sentence or goes on, M switches the sound."></canvas>
+<div id="live" aria-live="polite"></div>
+<div id="sa"></div>
+<noscript>She Says needs JavaScript.</noscript>
+<script>
+(() => {
+'use strict';
+// SHE SAYS: the story and its rules, with no drawing and no sound in it.
+// The page and the test scripts both run this file, so what the walker proves is what the page plays.
+// People: T = Mrs Hill (teacher), M = Mama, N = Nika (ten, the player).
+// A "pass" is one sentence that goes through Nika: `said` is what the speaker said, `strip` is what Nika is about to say.
+// In a strip, a string is fixed, {o:[...]} is a pencil word (option 0 is always the faithful one), {ink:'..'} is a word the listener knows.
+
+const P = { T: 'Mrs Hill', M: 'Mama', N: 'Nika' };
+
+// one step of the script
+const line = (who, text, x = {}) => ({ t: 'line', who, text, ...x });
+const pass = (id, from, to, said, strip, out, x = {}) => ({ t: 'pass', id, from, to, said, strip, out, ...x });
+
+const SCRIPT = [
+  // ------------------------------------------------------------------ 0. the opening: Nika does it once herself
+  // A `demo` pass plays by itself: the page rubs out the word and says the sentence. It shows what the game is before
+  // the first choice. It counts for nothing (no suspicion, not among the sentences), and "Play again" leaves it out.
+  pass('hello', 'T', 'M',
+    'Good evening. You are late.',
+    ['She says we are ', { o: ['late', 'welcome'] }, '.'],
+    {
+      0: { L: 'awk', S: 'neutral', N: 'neutral', re: 'Late? The bus was late.' },
+      1: { lie: 1, L: 'laugh', S: 'puzzled', N: 'smile', re: 'Welcome! A polite woman.', re2: 'Hm. I said late.', note: 'Nobody checks. Nobody can.' },
+    },
+    { demo: 1, if: s => !s.f.again, tag: 'A STORY YOU PLAY', note: 'I translate. Sometimes I change a word.', expr: { T: 'neutral', M: 'smile', N: 'neutral' } }),
+
+  // ------------------------------------------------------------------ 1. trouble (the first touch)
+  pass('trouble', 'T', 'M',
+    'Nika. Tell your mother you are in a lot of trouble.',
+    ['She says I am ', { o: ['in a lot of trouble', 'a joy to teach', 'tall for my age'] }, '.'],
+    {
+      0: { L: 'shock', S: 'stern', N: 'wince', re: 'Trouble? You? You are ten.' },
+      1: { lie: 1, L: 'proud', S: 'puzzled', N: 'sweat', sus: { T: 1 }, re: 'A joy. I know. I tell the whole bus.', re2: 'She looks pleased. Why does she look pleased?' },
+      2: { lie: 1, L: 'puzzled', S: 'puzzled', N: 'sweat', sus: { T: 1 }, re: 'Tall? We took two buses for tall?', re2: 'What did you tell her?' },
+    },
+    { tag: 'A STORY YOU PLAY. YOU ARE NIKA.', note: 'Mama has no English. Mrs Hill has nothing else. I am ten. I do the talking.', hint: 1, expr: { T: 'stern', M: 'smile', N: 'neutral' } }),
+
+  // ------------------------------------------------------------------ 2. the jar
+  line('M', 'Wait. First the jar. Plum jam. I made it for her.', { to: 'N', gest: { jar: 'desk' }, expr: { M: 'smile', T: 'puzzled' } }),
+  pass('gift', 'T', 'M',
+    'Oh. That is kind. But we are not allowed gifts. Tell her I can\'t take it.',
+    ['She says ', { o: ['she can\'t take it', 'thank you, she loves plums'] }, '.'],
+    {
+      0: { L: 'hurt', S: 'awk', N: 'wince', gest: { jar: 'bag' }, set: { jar: 0 }, re: 'At home, a teacher takes the jar.' },
+      1: { lie: 1, L: 'smile', S: 'awk', N: 'sweat', gest: { jar: 'push' }, set: { jar: 1 }, re: 'Good. Push it nearer to her.', re2: 'No, I really... oh. Well. Thank you.' },
+    },
+    { expr: { T: 'awk' } }),
+
+  // ------------------------------------------------------------------ 3. loud and slow
+  line('T', 'YOUR. DAUGHTER. DOES. NO. HOME. WORK.', { to: 'M', loud: 1, expr: { T: 'stern', M: 'puzzled', N: 'wince' }, note: 'She does that. Loud and slow. As if Mama was far away.' }),
+  pass('loud', 'M', 'T',
+    'Why does she shout? Tell her I am foreign. I am not deaf.',
+    ['She says ', { o: ['she is foreign, not deaf', 'thank you for speaking so clearly'] }, '.'],
+    {
+      0: { L: 'blush', S: 'proud', N: 'neutral', set: { loud: 0 }, re: 'Oh. Oh, I am so sorry. Of course.' },
+      1: { lie: 1, L: 'smile', S: 'puzzled', N: 'sweat', sus: { M: 1 }, set: { loud: 1 }, re: 'Not at all! I do my best.', re2: 'She smiles? I was not being nice.' },
+    },
+    { expr: { M: 'closed' } }),
+  line('M', 'Home-work. That word I know now.', { to: 'N', expr: { M: 'proud' }, set: { ink: 1 }, note: 'Ink. She knows that word now. I can\'t rub out ink.' }),
+
+  // ------------------------------------------------------------------ 4. homework
+  pass('homework', 'T', 'M',
+    s => s.f.loud ? 'THREE. WEEKS. NO. HOME. WORK.' : 'Three weeks, Nika. No homework for three weeks.',
+    ['She says ', { o: ['no', 'extra'] }, ' ', { ink: 'homework' }, ' for three ', { o: ['weeks', 'days'] }, '.'],
+    {
+      '0,0': { L: 'shock', S: 'stern', N: 'wince', re: 'Three weeks. Every night you sit and write. What do you write?' },
+      '0,1': { lie: 1, L: 'angry', S: 'puzzled', N: 'sweat', sus: { T: 1 }, re: 'Three days! She calls me from work for three days?', re2: 'Why is she cross with me?' },
+      '1,0': { lie: 1, L: 'proud', S: 'squint', N: 'sweat', sus: { T: 2 }, re: 'Extra. Of course extra.', re2: 'She is nodding. Nobody nods at that.' },
+      '1,1': { lie: 1, L: 'proud', S: 'squint', N: 'sweat', sus: { T: 2 }, re: 'Extra. Of course extra.', re2: 'She is nodding. Nobody nods at that.' },
+    },
+    { loud: s => s.f.loud, expr: { T: 'stern' } }),
+
+  // ------------------------------------------------------------------ 5. asleep
+  pass('sleep', 'T', 'M',
+    'And she falls asleep. Nine in the morning, head on the desk.',
+    ['She says I ', { o: ['fall asleep on', 'work hard at', 'am very quiet at'] }, ' my desk.'],
+    {
+      0: { L: 'soft', S: 'soft', N: 'small', gest: { pat: 1 }, re: 'Because you wait up for me. To read me the letters.', re2: 'She is not angry with you. Good.' },
+      1: { lie: 1, L: 'proud', S: 'squint', N: 'sweat', sus: { T: 1 }, re: 'Good. Hard is good.', re2: 'Pleased again. Hm.' },
+      2: { lie: 1, L: 'puzzled', S: 'squint', N: 'sweat', sus: { T: 1 }, re: 'Quiet? You? At home you never stop.', re2: 'Hm.' },
+    },
+    { expr: { T: 'stern' } }),
+  { t: 'check', who: 'T' },
+
+  // ------------------------------------------------------------------ 5a. the kitchen table
+  line('T', 'Where do you work at home, Nika? Is there a desk?', { to: 'N', expr: { T: 'neutral', M: 'puzzled', N: 'neutral' }, note: 'That one was for me. I passed it on straight. Mama answered before I could.' }),
+  pass('table', 'M', 'T',
+    'Tell her: the kitchen table. At six I go to work. Then it is all hers.',
+    ['She says ', { o: ['the kitchen table. At six she goes to work. Then it is all mine', 'I have my own desk'] }, '.'],
+    {
+      0: { L: 'soft', S: 'proud', N: 'small', re: 'All yours. From six. I see.' },
+      1: { lie: 1, L: 'smile', S: 'puzzled', N: 'sweat', sus: { M: 1 }, re: 'Your own desk. Good.', re2: 'Desk? I said three things. She heard one.' },
+    },
+    { expr: { M: 'proud', T: 'neutral' } }),
+
+  // ------------------------------------------------------------------ 5b. the lunch box
+  pass('lunch', 'M', 'T',
+    'Ask her: do you eat the lunch I pack? The box comes home empty.',
+    ['She asks ', { o: ['if I eat the lunch she packs', 'if the school lunch is healthy'] }, '.'],
+    {
+      0: { L: 'awk', S: 'stern', N: 'wince', set: { lunch: 1 } },
+      1: { lie: 1, L: 'smile', S: 'puzzled', N: 'sweat', sus: { M: 1 }, re: 'Oh yes. We follow all the guidelines.', re2: 'She talks long. That was not a yes.' },
+    },
+    { expr: { M: 'stern', T: 'neutral' }, note: 'Mama has a list too. It is in her head.' }),
+  pass('crisps', 'T', 'M',
+    'She swaps it. Every day. For crisps.',
+    ['She says I ', { o: ['swap it for crisps', 'eat every crumb', 'give it to a hungry boy'] }, '.'],
+    {
+      0: { L: 'hurt', S: 'awk', N: 'small', re: 'Crisps. I get up at five for that box.' },
+      1: { lie: 1, L: 'smile', S: 'squint', N: 'sweat', sus: { T: 1 }, re: 'Good. Every crumb.', re2: 'That is not a crisps face.' },
+      2: { lie: 1, L: 'soft', S: 'squint', N: 'sweat', sus: { T: 2 }, re: 'A good heart. Which boy? I will pack two boxes.', re2: 'Why is she so moved? It is crisps.' },
+    },
+    { if: s => s.f.lunch, expr: { T: 'awk' } }),
+  { t: 'check', who: 'T' },
+
+  // ------------------------------------------------------------------ 5c. her name
+  line('T', 'Is Mum following all this? Does Mum understand?', { to: 'N', expr: { T: 'smile', M: 'closed', N: 'neutral' } }),
+  pass('name', 'M', 'T',
+    'Mum. Mum. All evening, Mum. I am not her mum. Tell her my name.',
+    ['She says ', { o: ['her name is Mira, not Mum', 'you can call her Mum'] }, '.'],
+    {
+      0: { L: 'blush', S: 'proud', N: 'neutral', set: { named: 1 }, re: 'Mira. I am sorry. I am Judith.' },
+      1: { lie: 1, L: 'smile', S: 'angry', N: 'sweat', sus: { M: 1 }, re: 'Lovely. Thank you, Mum!', re2: 'Again Mum. Did you tell her?' },
+    },
+    { expr: { M: 'closed' } }),
+  line('M', 'Ju-dit.', { to: 'T', english: 1, if: s => s.f.named, expr: { M: 'smile', T: 'smile', N: 'smile' }, note: 'They shook hands over my head.' }),
+
+  // ------------------------------------------------------------------ 5d. her eyes
+  pass('reader', 'T', 'M',
+    'She is the best reader I have. She reads my desk upside down.',
+    ['She says I am ', { o: ['the best reader she has', 'the best at everything'] }, '.'],
+    {
+      0: { L: 'proud', S: 'smile', N: 'smile', re: 'Of course. She reads the gas. The bank. The doctor.' },
+      1: { lie: 1, L: 'proud', S: 'puzzled', N: 'sweat', sus: { T: 1 }, re: 'Everything. Yes. Like her mother.', re2: 'I said reader. That was a longer word.' },
+    },
+    { expr: { T: 'smile', M: 'neutral' }, note: 'A nice one. For once.' }),
+  pass('eyes', 'M', 'T',
+    'Tell her: she reads the gas, the bank, the doctor. She is my eyes.',
+    ['She says ', { o: ['I read the gas, the bank, the doctor. I am her eyes', 'we read together every night'] }, '.'],
+    {
+      0: { L: 'sad', S: 'proud', N: 'small', set: { eyes: 1 }, re: 'The bank. At ten.' },
+      1: { lie: 1, L: 'smile', S: 'puzzled', N: 'sweat', sus: { M: 1 }, re: 'Bedtime stories. How lovely.', re2: 'Why is she smiling? The bank is not funny.' },
+    },
+    { expr: { M: 'proud' } }),
+  { t: 'check', who: 'M' },
+
+  // ------------------------------------------------------------------ 6. physics
+  pass('physics', 'M', 'T',
+    'Now me. Tell her I was a teacher too. Physics. Eleven years.',
+    ['She says ', { o: ['she was a teacher too. Physics. Eleven years', 'she likes your classroom'] }, '.'],
+    {
+      0: { L: 'shock', S: 'proud', N: 'neutral', set: { phys: 1 }, re: 'Physics! Really? Eleven years?' },
+      1: { lie: 1, L: 'smile', S: 'hurt', N: 'sweat', sus: { M: 1 }, re: 'Oh, thank you. The children did the walls.', re2: 'Eleven years. And her face did nothing.' },
+    },
+    { expr: { M: 'proud', T: 'neutral' }, note: 'She has her good coat on. She has things to say too.' }),
+  pass('job', 'T', 'M',
+    s => s.f.named ? 'How wonderful. And what do you do now, Mira?' : 'How wonderful. And what does Mum do now?',
+    ['She asks ', { o: ['what you do now', 'if you miss it'] }, '.'],
+    {
+      0: { L: 'closed', S: 'smile', N: 'wince', set: { job: 1 } },
+      1: { lie: 1, L: 'sad', S: 'soft', N: 'small', re: 'Every day.', re2: 'Oh. I should not have asked.' },
+    },
+    { if: s => s.f.phys, expr: { T: 'smile' } }),
+  pass('clean', 'M', 'T',
+    'Tell her: I clean the offices of people who cannot do physics.',
+    ['She says she ', { o: ['cleans the offices of people who can\'t do physics', 'works in an office'] }, '.'],
+    {
+      0: { L: 'laugh', S: 'smile', N: 'smile', set: { bond: 1 }, re: 'Ha! Oh, I like her.', re2: 'She laughed. Good. It was a joke.' },
+      1: { lie: 1, L: 'smile', S: 'hurt', N: 'sweat', sus: { M: 1 }, re: 'Oh, lovely.', re2: 'She did not laugh. It was a joke.' },
+    },
+    { if: s => s.f.job, expr: { M: 'closed' } }),
+  { t: 'check', who: 'M' },
+
+  // ------------------------------------------------------------------ 6b. who waits
+  pass('waits', 'M', 'T',
+    'Ask her: who waits for her at home? It is late. She is still here.',
+    ['She asks ', { o: ['who waits for you at home. It is late and you are still here', 'if you like your job'] }, '.'],
+    {
+      0: { L: 'blush', S: 'soft', N: 'smile', re: 'A cat. And thirty books to mark. Tell her the cat is patient.', re2: 'She went pink. Good. Somebody should ask her.' },
+      1: { lie: 1, L: 'smile', S: 'puzzled', N: 'sweat', sus: { M: 1 }, re: 'I love it. Most days.', re2: 'She did not look at the clock. You did not ask.' },
+    },
+    { expr: { M: 'soft', T: 'neutral' }, note: 'Mama looks at the clock. Then at Mrs Hill\'s coat on its hook.' }),
+
+  // ------------------------------------------------------------------ 7. the notes
+  pass('notes', 'T', 'M',
+    'Now the serious part. Eleven children brought notes from home. Nika signed them. One pound each.',
+    ['She says I ', { o: ['signed eleven parents\' names, a pound each', 'helped eleven children with handwriting', 'have a small business'] }, '.'],
+    {
+      0: { L: 'shock', S: 'stern', N: 'small', set: { told: 1 }, re: 'Other mothers\' names. Where did you learn to sign for a mother?', re2: 'Good. She understands.' },
+      1: { lie: 1, L: 'smile', S: 'squint', N: 'sweat', sus: { T: 2 }, re: 'Helping. Good girl.', re2: 'She is smiling. Nika. She is smiling.' },
+      2: { lie: 1, L: 'proud', S: 'squint', N: 'sweat', sus: { T: 2 }, re: 'A business! Your grandfather had a shop.', re2: 'She is smiling. Nika. She is smiling.' },
+    },
+    { gest: { folder: 1 }, expr: { T: 'stern', M: 'neutral' } }),
+  line('M', '...Oh.', { to: 'N', if: s => s.f.told, expr: { M: 'sad', N: 'small' }, note: 'She looked at her own hands. She knows where.' }),
+  { t: 'check', who: 'T' },
+
+  // ------------------------------------------------------------------ 8. not my hand
+  line('T', 'And this one has her name on it. The museum trip.', { to: 'M', gest: { paper: 1 }, expr: { T: 'stern', M: 'puzzled' } }),
+  pass('hand', 'M', 'T',
+    'It is my name. It is not my hand. I never saw this paper.',
+    ['She says ', { o: ['it is her name, but not her hand', 'yes, she signed it'] }, '.'],
+    {
+      0: { L: 'soft', S: 'sad', N: 'small', set: { hand: 1 }, re: 'I thought so.' },
+      1: { lie: 1, L: 'squint', S: 'puzzled', N: 'sweat', sus: { T: 2 }, re: 'She is shaking her head, Nika.' },
+    },
+    { gest: { shake: 1 }, expr: { M: 'closed' } }),
+  { t: 'check', who: 'T' },
+
+  // ------------------------------------------------------------------ 9. how many
+  pass('howmany', 'T', 'M',
+    'Nika. How many papers do you sign for her?',
+    ['She asks ', { o: ['how many papers I sign for you', 'if you liked the museum'] }, '.'],
+    {
+      0: { L: 'sad', S: 'soft', N: 'small', set: { asked: 1 } },
+      1: { lie: 1, L: 'puzzled', S: 'squint', N: 'sweat', sus: { T: 1, M: 2 }, re: 'Museum? What museum?', re2: 'That was a short question. She looks lost.' },
+    },
+    { gest: { paper: 0 }, expr: { T: 'soft' } }),
+  pass('all', 'M', 'T',
+    'All of them. Since she was seven. The first one was the gas.',
+    ['She says ', { o: ['all of them. Since I was seven', 'only that one. Once'] }, '.'],
+    {
+      0: { L: 'shock', S: 'sad', N: 'small', gest: { pen: 0 }, set: { known: 1 }, re: 'Since you were seven.' },
+      1: { lie: 1, L: 'squint', S: 'puzzled', N: 'sweat', sus: { T: 1, M: 1 }, re: 'Hm. Once.', re2: 'I said more words than that.' },
+    },
+    { if: s => s.f.asked, expr: { M: 'sad' } }),
+  { t: 'check', who: 'M' },
+
+  // ------------------------------------------------------------------ 10. write it down
+  line('T', 'Two more minutes, please!', { to: 'none', knock: 1, expr: { T: 'awk', M: 'puzzled', N: 'neutral' }, note: 'Knock, knock. The next mother. She has a boy who bites.' }),
+  pass('write', 'T', 'M',
+    'A child should not carry all this. I have to write it down. There are people who help.',
+    ['She says ', { o: ['she has to write this down, for people who help', 'I am very grown-up for my age'] }, '.'],
+    {
+      0: { L: 'fear', S: 'soft', N: 'wince', set: { wrote: 1 } },
+      1: { lie: 1, L: 'sad', S: 'squint', N: 'sweat', sus: { T: 1 }, re: 'Grown-up. Yes. Too much.', re2: 'I said three sentences. You said one.' },
+    },
+    { expr: { T: 'soft' }, note: s => s.f.known ? 'She put her pen down to say it.' : '' }),
+  pass('writethat', 'M', 'T',
+    'Write down? Tell her: my daughter eats. My daughter is clean. My daughter is first in her class. Write that.',
+    ['She says ', { o: ['I eat, I am clean, I am first in class. Write that', 'thank you for your concern'] }, '.'],
+    {
+      0: { L: 'hurt', S: 'angry', N: 'small', re: 'I will. I will write exactly that.' },
+      1: { lie: 1, L: 'smile', S: 'angry', N: 'sweat', sus: { M: 2 }, re: 'Of course. That is what I am here for.', re2: 'She SMILES? What did you give her?' },
+    },
+    { if: s => s.f.wrote, expr: { M: 'angry' }, gest: { stand: 1 } }),
+  { t: 'check', who: 'T' },
+  { t: 'check', who: 'M' },
+
+  // ------------------------------------------------------------------ 11. two sentences, one mouth
+  { t: 'pick', id: 'two',
+    T: 'Tell her I am not against her. Tell her I am on her side.',
+    M: 'Tell her we are going. Get your coat.',
+    note: 'Two sentences. One mouth. Or I could say something. Me.',
+    expr: { T: 'soft', M: 'angry', N: 'small' }, gest: { stand: 1 },
+    opts: {
+      T: { strip: 'She says she is on your side.', L: 'closed', S: 'soft', N: 'small', re: 'Sides. Now there are sides.' },
+      M: { strip: 'She says we are going.', L: 'hurt', S: 'closed', N: 'small', re: 'Please. Not yet.' },
+      N: { strip: 'I say: stop.' },
+    } },
+  { t: 'branch' },
+
+  // ------------------------------------------------------------------ ending: I SAY
+  { t: 'label', id: 'isay' },
+  line('N', 'I say: stop.', { to: 'both', own: 1, expr: { T: 'shock', M: 'shock', N: 'brave' }, gest: { stand: 0 }, note: 'They both looked at me. Not through me. At me.' }),
+  pass('iam', 'N', 'both',
+    '',
+    ['I say I am ', { o: ['tired', 'ten', 'good at this'] }, '.'],
+    {
+      0: { L: 'soft', S: 'soft', N: 'brave', re: 'Tired. Yes. I did that.', re2: 'I know you are. I watch you sleep at nine.' },
+      1: { L: 'sad', S: 'soft', N: 'brave', re: 'Ten. I forget. You talk like forty.', re2: 'Ten. Yes. That is the whole point.' },
+      2: { L: 'proud', S: 'laugh', N: 'brave', re: 'The best. That is my fault.', re2: 'You are. That is the trouble.' },
+    },
+    { own: 1, note: 'I said it twice. Once in each language. Nobody had to carry it.' }),
+  pass('iwant', 'N', 'both',
+    '',
+    ['I say I want ', { o: ['to sleep', 'Mama to have the words', 'to keep the eleven pounds'] }, '.'],
+    {
+      0: { L: 'soft', S: 'soft', N: 'brave', re: 'Then tonight I read the letters alone. Slowly.', re2: 'Then somebody else has to hold the pencil.' },
+      1: { L: 'closed', S: 'soft', N: 'brave', re: 'I have words. Just not hers.', re2: 'That, I can do something about.' },
+      2: { L: 'stern', S: 'stern', N: 'smile', re: 'No.', re2: 'No.', note: 'The first thing they ever agreed on.' },
+    },
+    { own: 1 }),
+  line('T', s => (s.f.named ? 'Here, Mira.' : 'Here.') + ' English for parents. Tuesdays at four, in this room. It is free.', { to: 'M', gest: { leaflet: 1 }, expr: { T: 'soft', M: 'puzzled', N: 'neutral' }, note: 'She held it out to Mama. Not to me.' }),
+  line('M', 'Tues. Day.', { to: 'T', english: 1, expr: { M: 'neutral', T: 'smile', N: 'shock' } }),
+  line('M', 'I come.', { to: 'T', english: 1, gest: { leaflet: 2 }, expr: { M: 'proud', T: 'smile', N: 'smile' }, note: 'Nobody said "she says".' }),
+  line('M', 'Jam. You take.', { to: 'T', english: 1, if: s => !s.f.jar, gest: { jar: 'desk' }, expr: { M: 'stern', T: 'awk', N: 'smile' }, note: 'She took the jar out of her bag again.' }),
+  line('T', s => s.f.jar ? 'And I am taking the jam home. Nika: do not translate that.' : 'I take. Nika: do not translate that.', { to: 'N', gest: { jar: 'push' }, expr: { T: 'smile', M: 'smile', N: 'smile' }, note: 'I did not. Mama understood anyway.' }),
+  line('T', 'And Nika. The eleven notes. Monday, you and I.', { to: 'N', if: s => !(s.f.told && s.f.hand), expr: { T: 'stern', M: 'puzzled', N: 'wince' }, note: 'What I had rubbed out was still there.' }),
+  line('M', 'And the eleven pounds go back. Monday.', { to: 'N', if: s => s.f.told && s.f.hand, expr: { T: 'smile', M: 'stern', N: 'wince' }, note: 'Mama had not forgotten either.' }),
+  { t: 'end', id: 'isay', expr: { T: 'smile', M: 'soft', N: 'brave' } },
+
+  // ------------------------------------------------------------------ ending: A LOVELY EVENING
+  { t: 'label', id: 'lovely' },
+  line('T', s => s.warn.T ? 'Well. That is our ten minutes. I will write to you. In English, I am afraid.' : 'Well! I think that went very well. Lovely to meet you, ' + (s.f.named ? 'Mira.' : 'Mrs... Nika\'s mum.'), { to: 'M', bell: 1, expr: { T: 'smile', M: 'smile', N: 'neutral' }, note: 'Ten minutes. The next mother is at the door.' }),
+  line('M', s => s.f.jar ? 'A kind woman. She liked the jam.' : 'A kind woman. You see? No trouble.', { to: 'N', expr: { M: 'smile', N: 'neutral' } }),
+  { t: 'scene', id: 'kitchen', note: 'Mama\'s shift ends at eleven. Then we do the letters.' },
+  pass('post', 'L', 'M',
+    'Dear Mrs... I am worried about Nika. Please come and see me again. J. Hill.',
+    ['It says ', { o: ['she is worried about me. Come again', 'the school photo is on Friday'] }, '.'],
+    {
+      0: { L: 'sad', N: 'sleepy', re: 'Again? Friday I work. Write her: Friday I work. Sign it.' },
+      1: { lie: 1, L: 'smile', N: 'sleepy', re: 'A photo. Good. The white shirt. Sign that I pay.' },
+    },
+    { said2: 'Read me this one. From the school.', expr: { M: 'neutral', N: 'sleepy' } }),
+  line('N', 'I signed it.', { to: 'none', own: 1, expr: { M: 'soft', N: 'sleepy' }, note: 'Her name. My hand.' }),
+  { t: 'end', id: 'lovely' },
+
+  // ------------------------------------------------------------------ ending: WORD FOR WORD
+  { t: 'label', id: 'word' },
+  line('T', 'That was hard to say and hard to hear. Thank you. Both of you.', { to: 'N', bell: 1, expr: { T: 'soft', M: 'closed', N: 'small' }, note: 'Ten minutes. The next mother is at the door.' }),
+  line('M', 'Tell her: the eleven pounds come back on Monday. In an envelope.', { to: 'N', expr: { M: 'stern', N: 'wince' } }),
+  line('N', 'She says the eleven pounds come back on Monday.', { to: 'T', expr: { T: 'smile', M: 'stern' }, note: 'No pencil in that one.' }),
+  { t: 'scene', id: 'kitchen2', note: 'That night Mama did not give me the letters.' },
+  line('M', 'Sleep. Tonight I sign. Show me only where.', { to: 'N', expr: { M: 'soft', N: 'sleepy' }, note: 'Her name. Her hand. It took her four tries.' }),
+  { t: 'end', id: 'word' },
+
+  // ------------------------------------------------------------------ ending: THE CORRIDOR
+  { t: 'label', id: 'corridor' },
+  line('T', 'Nika. Enough. I know what I said, and I can see her face.', { to: 'N', if: s => s.caught === 'T', expr: { T: 'stern', M: 'puzzled', N: 'small' } }),
+  line('M', 'Enough. I hear numbers, Nika. I see faces. I am not a child.', { to: 'N', if: s => s.caught === 'M', expr: { T: 'puzzled', M: 'angry', N: 'small' } }),
+  line('T', 'I am going to ring the language line. Wait outside, please.', { to: 'N', gest: { phone: 1 }, expr: { T: 'stern', M: 'closed', N: 'small' } }),
+  { t: 'scene', id: 'corridor', note: 'The language line is a lady on a loudspeaker. She has never met us.' },
+  line('N', 'They are talking about me in two languages. Through the door I can hear neither.', { to: 'none', own: 1, expr: { N: 'small' }, note: 'For once nobody needs me. I thought I would like it.' }),
+  { t: 'end', id: 'corridor' },
+];
+
+const ENDINGS = {
+  isay: { title: 'I SAY', line: 'The first sentence that was hers.' },
+  word: { title: 'WORD FOR WORD', line: 'The hard things were said. It cost what it cost.' },
+  lovely: { title: 'A LOVELY EVENING', line: 'The real thing was never said. Nothing changed.' },
+  corridor: { title: 'THE CORRIDOR', line: 'They found another voice. She waited outside.' },
+};
+const ORDER = ['isay', 'word', 'lovely', 'corridor'];
+
+// a challenge is made by the rules, not by the script
+const CHALLENGE = {
+  T: { said: 'Nika. Look at me. Is that what I said?', yes: 'yes, Mrs Hill', no: 'not exactly',
+       yesRe: 'Hm.', noRe: 'Then tell her again. Properly.' },
+  M: { said: 'Nika. Look at me. Is that what I said?', yes: 'yes, Mama', no: 'not exactly',
+       yesRe: 'Hm.', noRe: 'Then say it again. My words.' },
+};
+const WARN_AT = 3, CAUGHT_AT = 5;
+// which ending: 'I say' if Nika speaks for herself; else 'word for word' if the two hard things crossed the table
+// (the eleven notes, and "not my hand"); else 'a lovely evening'. Caught twice by the same woman: 'the corridor'.
+
+const LABEL = {}; SCRIPT.forEach((st, i) => { if (st.t === 'label') LABEL[st.id] = i; });
+const val = (v, s) => typeof v === 'function' ? v(s) : v;
+const other = w => w === 'T' ? 'M' : 'T';
+
+function init() {
+  return { pc: 0, sub: 0, sel: [], sus: { T: 0, M: 0 }, warn: { T: 0, M: 0 }, lies: 0, truths: 0, f: {}, last: { T: null, M: null },
+    ch: null, caught: null, end: null, pickd: null, n: 0, changed: 0 };
+}
+// who sees a wrong face when Nika changes `from`'s words: the speaker does
+function stepAt(s) { return SCRIPT[s.pc]; }
+function skip(s) { // move pc to the next step that is to be shown
+  for (;;) {
+    const st = stepAt(s); if (!st) { s.end = s.end || 'word'; return; }
+    if (st.t === 'label') { s.pc++; continue; }
+    if (st.if && !st.if(s)) { s.pc++; continue; }
+    if (st.t === 'check') {
+      const w = st.who;
+      if (s.warn[w] && s.sus[w] >= CAUGHT_AT) { s.caught = w; s.pc = LABEL.corridor; continue; }
+      if (!s.warn[w] && s.sus[w] >= WARN_AT && s.last[w]) { s.ch = { who: w, stage: 0 }; s.sel = [0]; return; }
+      s.pc++; continue;
+    }
+    if (st.t === 'branch') { s.pc = LABEL[s.pickd === 'N' ? 'isay' : s.f.told && s.f.hand ? 'word' : 'lovely']; continue; }
+    if (st.t === 'end') { s.end = st.id; return; }
+    if (st.t === 'pass' && s.sub === 0) s.sel = st.strip.filter(p => p.o).map(() => 0);
+    return;
+  }
+}
+function start(o) { const s = init(); if (o && o.again) s.f.again = 1; skip(s); return s; } // again: a second run in the same visit begins at the first choice
+const key = (st, sel) => sel.join(',');
+function stripText(strip, sel) { let i = 0; return strip.map(p => typeof p === 'string' ? p : p.ink ? p.ink : p.o[sel[i++]]).join(''); }
+function apply(s, o) { if (!o) return; if (o.set) Object.assign(s.f, o.set); if (o.sus) for (const w in o.sus) s.sus[w] = Math.max(0, s.sus[w] + o.sus[w]); }
+
+// What is on the stage now. kinds: pass, react, line, pick, scene, end
+function view(s) {
+  if (s.end) { const e = SCRIPT.find(x => x.t === 'end' && x.id === s.end) || {}; return { kind: 'end', id: s.end, ...ENDINGS[s.end], expr: e.expr, gest: e.gest }; } // the last picture may have its own faces
+  if (s.ch) {
+    const c = CHALLENGE[s.ch.who], w = s.ch.who, redo = SCRIPT.find(x => x.id === s.last[w]);
+    if (s.ch.stage === 0) return { kind: 'pass', id: 'challenge' + w, from: w, to: 'N', said: c.said, own: 1, challenge: 1,
+      strip: ['I say: ', { o: [c.yes, c.no] }, '.'], sel: s.sel, expr: { [w]: 'squint', N: 'sweat' } };
+    if (s.ch.stage === 1) return { kind: 'react', who: w, text: s.sel[0] ? c.noRe : c.yesRe, spoken: 'I say: ' + (s.sel[0] ? c.no : c.yes) + '.', own: 1,
+      expr: { [w]: s.sel[0] ? 'stern' : 'squint', N: s.sel[0] ? 'small' : 'sweat' }, from: w, to: 'N', more: 0 };
+    // stage 2 and 3: the last changed sentence said again, as it was
+    const o = redo.out[redo.out['0,0'] ? '0,0' : 0], spoken = stripText(redo.strip, redo.strip.filter(p => p.o).map(() => 0));
+    if (s.ch.stage === 2) return { kind: 'line', who: 'N', to: redo.to, text: spoken, redo: 1, expr: { [redo.to]: o.L, [redo.from]: 'stern', N: 'small' }, gest: o.gest, note: 'Again. No pencil this time.' };
+    return { kind: 'react', who: redo.to, text: o.re || '...', spoken, expr: { [redo.to]: o.L, [redo.from]: o.S, N: o.N }, from: redo.from, to: redo.to, more: 0 };
+  }
+  const st = stepAt(s);
+  if (st.t === 'line') return { kind: 'line', who: st.who, to: st.to, text: val(st.text, s), loud: st.loud, own: st.own, english: st.english, bell: st.bell, knock: st.knock, expr: st.expr, gest: st.gest, note: val(st.note, s) };
+  if (st.t === 'scene') return { kind: 'scene', id: st.id, note: st.note };
+  if (st.t === 'pick') {
+    if (s.sub === 0) return { kind: 'pick', id: st.id, T: st.T, M: st.M, note: st.note, expr: st.expr, gest: st.gest, opts: { T: st.opts.T.strip, M: st.opts.M.strip, N: st.opts.N.strip } };
+    const o = st.opts[s.pickd], from = s.pickd, to = other(from);
+    return { kind: 'react', who: to, text: o.re, spoken: o.strip, expr: { [to]: o.L, [from]: o.S, N: o.N }, from, to, more: 0 };
+  }
+  // pass
+  const both = st.to === 'both';
+  if (s.sub === 0) return { kind: 'pass', id: st.id, from: st.from, to: st.to, said: val(st.said, s), said2: st.said2, strip: st.strip, sel: s.sel, own: st.own,
+    loud: val(st.loud, s), expr: st.expr, gest: st.gest, note: val(st.note, s), hint: st.hint, demo: st.demo, tag: st.tag };
+  const o = st.out[key(st, s.sel)], spoken = stripText(st.strip, s.sel);
+  const L = both ? 'M' : st.to, S = both ? 'T' : st.from;
+  const expr = { [L]: o.L, N: o.N }; if (S !== 'L') expr[S] = o.S;
+  // one screen: the listener answers what she heard (text), then the speaker says what she sees (text2)
+  return { kind: 'react', who: L, text: o.re || '', who2: o.re2 ? S : null, text2: o.re2 || '', spoken, own: st.own, lie: !!o.lie, expr, gest: o.gest, from: st.from, to: st.to, more: 0, note: o.note, demo: st.demo };
+}
+
+// Actions: ['flip', slot] changes a pencil word; ['say'] hands the sentence on; ['next'] goes on; ['pick', 'T'|'M'|'N'] at the end.
+function act(s, a) {
+  if (s.end) return s;
+  const v = view(s); s.n++;
+  if (a[0] === 'flip') {
+    if (v.kind !== 'pass') return s; let k = -1;
+    for (const p of v.strip) if (p.o && ++k === a[1]) s.sel[k] = (s.sel[k] + 1) % p.o.length;
+    return s;
+  }
+  if (s.ch) {
+    const w = s.ch.who;
+    if (s.ch.stage === 0) { if (a[0] !== 'say') return s; s.ch.stage = 1; return s; }
+    if (s.ch.stage === 1) {
+      s.warn[w] = 1;
+      if (!s.sel[0]) { s.ch = null; s.pc++; s.sub = 0; skip(s); return s; }
+      s.ch.stage = 2; return s;
+    }
+    if (s.ch.stage === 2) { s.ch.stage = 3; return s; }
+    const redo = SCRIPT.find(x => x.id === s.last[w]), o = redo.out[redo.out['0,0'] ? '0,0' : 0];
+    apply(s, o); s.lies = Math.max(0, s.lies - 1); s.truths++; s.sus[w] = 1; s.last[w] = null;
+    s.ch = null; s.pc++; s.sub = 0; skip(s); return s;
+  }
+  const st = stepAt(s);
+  if (st.t === 'line') { if (st.set) Object.assign(s.f, st.set); s.pc++; s.sub = 0; skip(s); return s; }
+  if (st.t === 'scene') { s.pc++; skip(s); return s; }
+  if (st.t === 'pick') {
+    if (s.sub === 0) { if (a[0] !== 'pick' || !st.opts[a[1]]) return s; s.pickd = a[1]; if (a[1] === 'N') { s.pc++; skip(s); return s; } s.sub = 1; return s; }
+    s.pc++; s.sub = 0; skip(s); return s;
+  }
+  if (st.t === 'pass') {
+    if (s.sub === 0) {
+      if (a[0] !== 'say') return s;
+      const o = st.out[key(st, s.sel)]; apply(s, o);
+      if (!st.own && !st.demo && st.from !== 'L') {
+        if (o.lie) { s.lies++; s.changed++; s.last[st.from] = st.id; if (o.sus && o.sus[st.to]) s.last[st.to] = s.last[st.to] || st.id; }
+        else { s.truths++; s.sus[st.from] = Math.max(0, s.sus[st.from] - 1); }
+      }
+      s.sub = 1; return s;
+    }
+    s.pc++; s.sub = 0; skip(s); return s;
+  }
+  return s;
+}
+// what can be done now (for the walker and for the keyboard)
+function moves(s) {
+  if (s.end) return [];
+  const v = view(s);
+  if (v.kind === 'pass') return [['say'], ...v.strip.filter(p => p.o).map((_, i) => ['flip', i])];
+  if (v.kind === 'pick') return [['pick', 'T'], ['pick', 'M'], ['pick', 'N']];
+  return [['next']];
+}
+// the clock on the wall: 6.40 at the start, 6.50 when the bell goes
+function clock(s) { const two = SCRIPT.findIndex(x => x.t === 'pick'); return Math.min(1, s.pc / two); }
+// every screen the story can show, for the test that checks that no text leaves its box
+function allScreens() {
+  const out = [], seen = new Set(), push = v => { const k = JSON.stringify(v); if (!seen.has(k)) { seen.add(k); out.push(v); } };
+  for (const f of [{}, { loud: 1, jar: 1, known: 1 }]) SCRIPT.forEach((st, i) => {
+    const s = init(); s.pc = i; s.f = { ...f };
+    if (st.t === 'line' || st.t === 'scene') push(view(s));
+    if (st.t === 'pick') { push(view(s)); for (const w of ['T', 'M']) { s.sub = 1; s.pickd = w; push(view(s)); } }
+    if (st.t === 'pass') {
+      let combos = [[]]; for (const p of st.strip.filter(p => p.o)) combos = combos.flatMap(c => p.o.map((_, o) => [...c, o]));
+      for (const c of combos) { s.sel = c; s.sub = 0; push(view(s)); s.sub = 1; push(view(s)); }
+      if (!st.own && !st.demo && st.from !== 'L') for (const w of ['T', 'M']) for (const stage of [0, 1, 2, 3]) for (const sel of [[0], [1]]) {
+        const c = init(); c.pc = i; c.f = { ...f }; c.last[w] = st.id; c.ch = { who: w, stage }; c.sel = sel; push(view(c));
+      }
+    }
+  });
+  for (const id of ORDER) push({ kind: 'end', id, ...ENDINGS[id] });
+  return out;
+}
+
+// SHE SAYS: the drawing. Everything is the child's own picture: coloured pencil on squared paper.
+// Lines are drawn twice with a little error and the error changes a few times a second, so the picture breathes.
+// Nothing here is loaded: every line is computed.
+const INK = { g: '#3a3c48', T: '#1f6f78', M: '#a2345c', N: '#d98a12', red: '#cf3f2e', blue: '#3f6fb5', paper: '#f6f2e7', grid: '#c9d9e6', skinT: '#f0b8a0', skinM: '#d79a6c', hairT: '#9aa0a8', hairM: '#33272a', wood: '#b9824c', board: '#2f5d4e', chalk: '#f4f1e6', night: '#2c3f73', lamp: '#f2c744', green: '#5c9a4a', white: '#fffdf6' };
+let BOIL = 0;
+function rng(seed) { let s = (Math.floor(seed) >>> 0) || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
+// a pencil line through points, drawn twice, never quite the same
+function pen(c, pts, col, w, seed, o = {}) {
+  const n = o.n || 2, j = o.j == null ? w * 0.8 : o.j; c.strokeStyle = col; c.lineCap = 'round'; c.lineJoin = 'round';
+  for (let k = 0; k < n; k++) {
+    const r = rng(seed * 7919 + k * 104729 + (o.still ? 0 : BOIL * 31337) + 11);
+    c.globalAlpha = (o.a == null ? 0.9 : o.a) * (k ? 0.55 : 1); c.lineWidth = w * (k ? 0.65 : 1);
+    const q = pts.map(p => [p[0] + (r() - 0.5) * 2 * j, p[1] + (r() - 0.5) * 2 * j]);
+    c.beginPath();
+    if (o.close && !(o.sharp || q.length < 3)) { // a closed outline is one curve all the way round, the same curve that trace() fills
+      const m = q.length; c.moveTo((q[m - 1][0] + q[0][0]) / 2, (q[m - 1][1] + q[0][1]) / 2);
+      for (let i = 0; i < m; i++) { const b = q[(i + 1) % m]; c.quadraticCurveTo(q[i][0], q[i][1], (q[i][0] + b[0]) / 2, (q[i][1] + b[1]) / 2); }
+      c.closePath();
+    } else {
+      c.moveTo(q[0][0], q[0][1]);
+      if (o.sharp || q.length < 3) { for (let i = 1; i < q.length; i++) c.lineTo(q[i][0], q[i][1]); if (o.close) c.closePath(); }
+      else { for (let i = 1; i < q.length - 1; i++) c.quadraticCurveTo(q[i][0], q[i][1], (q[i][0] + q[i + 1][0]) / 2, (q[i][1] + q[i + 1][1]) / 2); c.lineTo(q[q.length - 1][0], q[q.length - 1][1]); }
+    }
+    c.stroke();
+  }
+  c.globalAlpha = 1;
+}
+function trace(c, pts, sharp) { // the same curve as pen(), without error, as a closed path
+  c.beginPath(); const q = pts;
+  if (sharp) { c.moveTo(q[0][0], q[0][1]); for (let i = 1; i < q.length; i++) c.lineTo(q[i][0], q[i][1]); }
+  else { const n = q.length; c.moveTo((q[n - 1][0] + q[0][0]) / 2, (q[n - 1][1] + q[0][1]) / 2); for (let i = 0; i < n; i++) { const b = q[(i + 1) % n]; c.quadraticCurveTo(q[i][0], q[i][1], (q[i][0] + b[0]) / 2, (q[i][1] + b[1]) / 2); } }
+  c.closePath();
+}
+// coloured-pencil filling: a pale ground and strokes laid side by side, with gaps where the paper shows
+function fill(c, pts, col, seed, o = {}) {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of pts) { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }
+  const size = Math.max(x1 - x0, y1 - y0), gap = o.gap || size / 16, w = o.w || gap * 0.85, ang = o.ang == null ? -0.95 : o.ang, a = o.a == null ? 0.62 : o.a;
+  c.save(); trace(c, pts, o.sharp); c.clip();
+  c.globalAlpha = o.ground == null ? 0.3 : o.ground; c.fillStyle = col; c.fillRect(x0, y0, x1 - x0, y1 - y0);
+  const r = rng(seed * 4447 + (o.boil ? BOIL * 9973 : 0) + 3), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, R = size * 0.8, ca = Math.cos(ang), sa = Math.sin(ang);
+  c.strokeStyle = col; c.lineCap = 'round'; c.lineWidth = w;
+  for (let d = -R; d <= R; d += gap) {
+    const e = (r() - 0.5) * gap * 0.7, l0 = -R * (0.85 + r() * 0.3), l1 = R * (0.85 + r() * 0.3), b = (r() - 0.5) * gap * 1.2;
+    c.globalAlpha = a * (0.6 + r() * 0.4); c.beginPath();
+    c.moveTo(cx + ca * l0 - sa * (d + e), cy + sa * l0 + ca * (d + e)); c.quadraticCurveTo(cx - sa * (d + b), cy + ca * (d + b), cx + ca * l1 - sa * (d + e), cy + sa * l1 + ca * (d + e)); c.stroke();
+  }
+  c.restore(); c.globalAlpha = 1;
+}
+function ell(cx, cy, rx, ry, n = 12, rot = 0, wob = 0, seed = 1) { const r = rng(seed), o = []; for (let i = 0; i < n; i++) { const a = rot + i / n * Math.PI * 2, k = 1 + (r() - 0.5) * wob; o.push([cx + Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k]); } return o; }
+const box4 = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+const hex2 = c => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
+function mix(a, b, t) { const p = hex2(a), q = hex2(b); return '#' + p.map((v, i) => Math.round(v + (q[i] - v) * t).toString(16).padStart(2, '0')).join(''); }
+
+// ---------- letters in chalk and pencil: a few strokes each, on a grid 4 wide and 6 high ----------
+const GLYPH = { A: '062046 1434', B: '06003041423303 334445360 6', C: '4130100105163645', D: '06003042443606', E: '40000646 0333', F: '400006 0333', G: '41301001051636454323', H: '0006 4046 0343', I: '2026 1030 1636', J: '3035261605', K: '0006 400346', L: '000646', M: '0600234046', N: '06004640', O: '103041453616050110', P: '06003041423303', Q: '103041453616050110 2446', R: '06003041423303 2346', S: '413010010213334445361605', T: '0040 2026', U: '000516364540', V: '002640', W: '0016233640', X: '0046 4006', Y: '002340 2326', Z: '00400646',
+  0: '103041453616050110', 1: '112026 1636', 2: '01103041420646', 3: '01103041423313 334445361605', 4: '300343 3036', 5: '400003334445361605', 6: '413010010516364544331303', 7: '004016', 8: '103041423313020110 1304051636454433', 9: '051636454130100102133342',
+  '.': '2526', "'": '2021', '?': '0110304142232 4 2526', '!': '2024 2526', '-': '1333', ',': '2617', ':': '2122 2425' };
+const GLY = {}; for (const k in GLYPH) GLY[k] = GLYPH[k].split(' ').filter(s => s.length >= 4).map(s => { const p = []; for (let i = 0; i + 1 < s.length; i += 2) p.push([+s[i], +s[i + 1]]); return p; });
+GLY.B = [[[0, 6], [0, 0], [3, 0], [4, 1], [4, 2], [3, 3], [0, 3]], [[3, 3], [4, 4], [4, 5], [3, 6], [0, 6]]]; GLY['?'] = [[[0, 1], [1, 0], [3, 0], [4, 1], [4, 2], [2, 3], [2, 3.7]], [[2, 5.5], [2, 6]]]; GLY['!'] = [[[2, 0], [2, 3.3]], [[2, 5.5], [2, 6]]]; // the dot stands clear of the stem
+function letterWidth(text, size) { return text.length * size * 0.82 - size * 0.25; }
+function letters(c, text, x, y, size, col, seed, o = {}) { // x: left, y: top; size: height of a capital
+  const u = size / 6, adv = size * 0.82, w = o.w || size * 0.11; let i = 0;
+  for (const ch of text.toUpperCase()) { const gl = GLY[ch]; if (gl) for (let k = 0; k < gl.length; k++) pen(c, gl[k].map(p => [x + i * adv + p[0] * u, y + p[1] * u]), col, w, seed + i * 17 + k * 3, { sharp: true, j: o.j == null ? u * 0.22 : o.j, a: o.a, still: o.still, n: o.n }); i++; }
+}
+
+// ---------- the page: squared paper ----------
+let PAGE = null;
+function makePage(W, H, DPR) {
+  PAGE = document.createElement('canvas'); PAGE.width = Math.round(W * DPR); PAGE.height = Math.round(H * DPR); const c = PAGE.getContext('2d'); c.setTransform(DPR, 0, 0, DPR, 0, 0);
+  c.fillStyle = INK.paper; c.fillRect(0, 0, W, H);
+  const q = Math.max(13, Math.round(Math.min(W, H) / 26)), r = rng(5);
+  c.strokeStyle = INK.grid; c.lineWidth = 1; c.globalAlpha = 0.75; c.beginPath();
+  for (let x = q * 0.5; x < W; x += q) { c.moveTo(Math.round(x) + 0.5, 0); c.lineTo(Math.round(x) + 0.5, H); } for (let y = q * 0.5; y < H; y += q) { c.moveTo(0, Math.round(y) + 0.5); c.lineTo(W, Math.round(y) + 0.5); } c.stroke();
+  // grain: small flecks, lighter and darker
+  c.globalAlpha = 1; for (let i = 0; i < W * H / 260; i++) { c.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.5)' : 'rgba(120,100,70,0.07)'; c.fillRect(r() * W, r() * H, 1 + r() * 1.5, 1 + r() * 1.5); }
+  PAGE.q = q;
+}
+
+// ---------- the room behind them, drawn three times over (once for each state of the wobble) ----------
+let BACK = {};
+function makeBack(name, s, DPR, draw) {
+  BACK[name] = [0, 1, 2].map(b => { const cv2 = document.createElement('canvas'); cv2.width = Math.round(s.w * DPR); cv2.height = Math.round(s.h * DPR); const c = cv2.getContext('2d'); c.setTransform(DPR, 0, 0, DPR, 0, 0); const keep = BOIL; BOIL = b; draw(c, s.w, s.h); BOIL = keep; return cv2; });
+}
+function clockR(w, h) { return Math.max(8, Math.min(h * 0.062, w * 0.036)); } // the wall clock is smaller on an upright phone
+// The classroom wall, from left to right: the door with its pane of glass (the next parents wait behind it), the
+// blackboard, the clock, the window, and Mrs Hill's coat on its hook. Where each is comes from L.room (see roomOf in
+// the page), because eyes look there and the clock, the window and the shadows at the door are drawn live.
+function classroom(c, w, h) {
+  const u = h / 100, lw = Math.max(1.4, u * 0.75), R = L.room, T = L.who.T, sx = L.stage.x, sy = L.stage.y;
+  // the door
+  const d = R.door, gl = R.glass, dx = d.x - sx, dy = d.y - sy;
+  fill(c, box4(dx, dy, d.w, h - dy + 4), INK.T, 301, { sharp: true, gap: u * 2, a: 0.5, ground: 0.3, ang: -1.5 });
+  c.fillStyle = '#e9edf0'; c.fillRect(gl.x - sx, gl.y - sy, gl.w, gl.h);
+  for (let i = 1; i < 5; i++) pen(c, [[gl.x - sx + gl.w * i / 5, gl.y - sy + 2], [gl.x - sx + gl.w * i / 5, gl.y - sy + gl.h - 2]], '#c5ced6', lw * 0.7, 302 + i, { sharp: true, a: 0.7, still: true });
+  pen(c, [[dx, h], [dx, dy], [dx + d.w, dy], [dx + d.w, h]], INK.g, lw * 1.5, 311, { sharp: true });
+  fill(c, ell(dx + d.w * 0.84, gl.y - sy + gl.h + (h - gl.y + sy - gl.h) * 0.3, u * 1.4, u * 1.4, 7), INK.lamp, 312, { ground: 1 });
+  // the blackboard
+  const B = R.board, bx = B.x - sx, by = B.y - sy, bw = B.w, bh = B.h;
+  fill(c, box4(bx, by, bw, bh), INK.board, 21, { sharp: true, gap: u * 1.5, a: 0.85, ground: 0.75, ang: -0.5 });
+  pen(c, box4(bx, by, bw, bh), INK.wood, lw * 2.4, 22, { sharp: true, close: true, j: u * 0.4 });
+  const ts = Math.min(bh * 0.3, bw / 8.4); letters(c, 'SHE SAYS', bx + (bw - letterWidth('SHE SAYS', ts)) / 2, by + bh * 0.17, ts, INK.chalk, 31, { w: ts * 0.15, a: 0.95 });
+  const t2 = Math.min(bh * 0.13, bw / 19); letters(c, "PARENTS' EVENING", bx + (bw - letterWidth("PARENTS' EVENING", t2)) / 2, by + bh * 0.68, t2, INK.chalk, 32, { w: t2 * 0.14, a: 0.8 });
+  pen(c, [[bx + bw * 0.05, by + bh + lw * 2], [bx + bw * 0.95, by + bh + lw * 2]], INK.wood, lw * 2, 23, { sharp: true });
+  fill(c, box4(bx + bw * 0.78, by + bh - u * 0.5, u * 5, u * 1.8), INK.chalk, 24, { sharp: true, ground: 0.9 });
+  // the sill under the window (the window itself darkens with the evening and is drawn live)
+  const Wn = R.win; pen(c, [[Wn.x - sx - u * 2, Wn.y - sy + Wn.h + u], [Wn.x - sx + Wn.w + u * 2, Wn.y - sy + Wn.h + u]], INK.g, lw * 1.6, 48, { sharp: true });
+  // Mrs Hill's coat on its hook
+  coat(c, R.coat.x - sx, R.coat.y - sy, R.coat.w, R.coat.h, lw, 340, { col: '#2b5360', scarf: INK.lamp });
+  // the floor line, behind everybody
+  pen(c, [[0, T.y - sy + T.r * 2.35], [w * 0.35, T.y - sy + T.r * 2.32], [w * 0.7, T.y - sy + T.r * 2.36], [w, T.y - sy + T.r * 2.33]], INK.g, lw, 80, { a: 0.5 });
+}
+// a coat on a hook: x, y is the hook; cw the width at the shoulders, ch the length
+function coat(c, x, y, cw, ch, lw, seed, o = {}) {
+  const col = o.col || INK.M, b = [[x - cw * 0.16, y + ch * 0.04], [x + cw * 0.16, y + ch * 0.04], [x + cw * 0.5, y + ch * 0.17], [x + cw * 0.44, y + ch], [x - cw * 0.44, y + ch], [x - cw * 0.5, y + ch * 0.17]];
+  pen(c, [[x - cw * 0.14, y - ch * 0.005], [x, y - ch * 0.035], [x + cw * 0.14, y - ch * 0.005]], INK.g, lw * 1.5, seed, { sharp: true }); pen(c, [[x, y - ch * 0.03], [x, y + ch * 0.05]], INK.g, lw * 1.2, seed + 1, { sharp: true });
+  for (const sd of [-1, 1]) { const sl = [[x + sd * cw * 0.5, y + ch * 0.17], [x + sd * cw * 0.64, y + ch * 0.2], [x + sd * cw * 0.62, y + ch * 0.72], [x + sd * cw * 0.46, y + ch * 0.72]]; c.fillStyle = INK.white; trace(c, sl, true); c.fill(); fill(c, sl, col, seed + 2 + sd, { sharp: true, ground: 0.6, gap: cw * 0.09, a: 0.75, ang: -1.4 }); pen(c, sl, INK.g, lw, seed + 5 + sd, { sharp: true, close: true }); }
+  c.fillStyle = INK.white; trace(c, b, true); c.fill(); fill(c, b, col, seed + 8, { sharp: true, ground: 0.62, gap: cw * 0.09, a: 0.78, ang: -1.2 }); pen(c, b, INK.g, lw * 1.1, seed + 9, { sharp: true, close: true });
+  if (o.hood) { const hd = ell(x, y + ch * 0.1, cw * 0.3, ch * 0.11, 9); c.fillStyle = INK.white; trace(c, hd); c.fill(); fill(c, hd, col, seed + 10, { ground: 0.75, gap: cw * 0.08 }); pen(c, hd, INK.g, lw, seed + 11, { close: true }); }
+  else for (const sd of [-1, 1]) pen(c, [[x, y + ch * 0.07], [x + sd * cw * 0.2, y + ch * 0.2], [x + sd * cw * 0.05, y + ch * 0.3]], INK.g, lw, seed + 12 + sd, { sharp: true }); // lapels
+  pen(c, [[x, y + ch * 0.3], [x, y + ch * 0.98]], INK.g, lw * 0.9, seed + 15, { sharp: true, a: 0.7 });
+  for (let i = 0; i < 3; i++) fill(c, ell(x + cw * 0.09, y + ch * (0.42 + i * 0.17), cw * 0.045, cw * 0.045, 6), o.scarf || INK.lamp, seed + 16 + i, { ground: 1 });
+  if (o.scarf) { const sc = [[x - cw * 0.2, y + ch * 0.1], [x - cw * 0.05, y + ch * 0.06], [x - cw * 0.1, y + ch * 0.5], [x - cw * 0.26, y + ch * 0.5]]; c.fillStyle = INK.white; trace(c, sc, true); c.fill(); fill(c, sc, o.scarf, seed + 20, { sharp: true, ground: 0.85, gap: cw * 0.07, ang: 0.2 }); pen(c, sc, INK.g, lw * 0.9, seed + 21, { sharp: true, close: true }); }
+}
+// the window: early evening at the start, night ten minutes later; the street lamp comes on in between (k: 0..1)
+function windowPane(c, R, k, lw, u) {
+  const x = R.x, y = R.y, w = R.w, h = R.h, sky = mix('#8792c4', INK.night, Math.min(1, k * 1.15)), lit = clamp((k - 0.28) / 0.12, 0, 1);
+  c.fillStyle = INK.white; c.fillRect(x, y, w, h); fill(c, box4(x, y, w, h), sky, 41, { sharp: true, gap: u * 1.6, a: 0.75, ground: 0.6, ang: -1.1 });
+  if (k < 0.75) { c.save(); c.globalAlpha = (0.75 - k) * 0.6; fill(c, box4(x, y + h * 0.66, w, h * 0.34), '#f0a070', 42, { sharp: true, gap: u * 1.5, a: 0.8, ground: 0.5, ang: 0.05 }); c.restore(); c.globalAlpha = 1; }
+  // the lamp post: a pole, a bent neck, a shade; when it is lit, a cone of light under it
+  const px = x + w * 0.74, top = y + h * 0.3, hx = px - w * 0.17, hy = top + h * 0.06;
+  if (lit > 0) { c.save(); c.globalAlpha = 0.34 * lit; fill(c, [[hx - w * 0.04, hy + h * 0.05], [hx + w * 0.04, hy + h * 0.05], [hx + w * 0.17, y + h], [hx - w * 0.19, y + h]], INK.lamp, 43, { sharp: true, gap: u * 1.4, a: 0.7, ground: 0.35, ang: -1.5 }); c.restore(); c.globalAlpha = 1; }
+  pen(c, [[px, y + h], [px, top + h * 0.05], [px - w * 0.03, top], [hx, top - h * 0.01], [hx, hy - h * 0.02]], '#1d2233', lw * 1.3, 44, { j: u * 0.15 });
+  const shd = [[hx - w * 0.075, hy + h * 0.045], [hx - w * 0.04, hy - h * 0.02], [hx + w * 0.04, hy - h * 0.02], [hx + w * 0.075, hy + h * 0.045]]; c.fillStyle = '#1d2233'; trace(c, shd, true); c.fill();
+  fill(c, ell(hx, hy + h * 0.055, w * 0.045, h * 0.03, 8), lit > 0.5 ? INK.lamp : '#aab0c0', 45, { ground: 1 });
+  pen(c, box4(x, y, w, h), INK.g, lw * 1.6, 46, { sharp: true, close: true, j: u * 0.4 });
+  pen(c, [[x + w / 2, y], [x + w / 2, y + h]], INK.g, lw * 1.2, 47, { sharp: true }); pen(c, [[x, y + h / 2], [x + w, y + h / 2]], INK.g, lw * 1.2, 49, { sharp: true });
+}
+function kitchen(c, w, h) {
+  const u = h / 100, lw = Math.max(1.4, u * 0.75);
+  // night everywhere except under the lamp
+  fill(c, box4(0, 0, w, h), INK.night, 201, { sharp: true, gap: u * 2.2, a: 0.5, ground: 0.42, ang: -0.8 });
+  c.save(); c.globalCompositeOperation = 'destination-out'; const gr = c.createRadialGradient(w * 0.5, h * 0.3, h * 0.05, w * 0.5, h * 0.55, Math.max(w * 0.42, h * 0.7)); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.55, 'rgba(0,0,0,0.9)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = gr; c.fillRect(0, 0, w, h); c.restore();
+  fill(c, ell(w * 0.5, h * 0.5, Math.max(w * 0.3, h * 0.5), h * 0.52, 14), INK.lamp, 202, { gap: u * 2.4, a: 0.3, ground: 0.16, ang: -1.2 });
+  // the lamp on its wire
+  pen(c, [[w * 0.5, 0], [w * 0.5, h * 0.12]], INK.g, lw, 203, { sharp: true });
+  fill(c, [[w * 0.5 - u * 9, h * 0.2], [w * 0.5 - u * 3.5, h * 0.11], [w * 0.5 + u * 3.5, h * 0.11], [w * 0.5 + u * 9, h * 0.2]], INK.red, 204, { sharp: true, ground: 0.7 });
+  pen(c, [[w * 0.5 - u * 9, h * 0.2], [w * 0.5 - u * 3.5, h * 0.11], [w * 0.5 + u * 3.5, h * 0.11], [w * 0.5 + u * 9, h * 0.2]], INK.g, lw, 205, { sharp: true, close: true });
+  fill(c, ell(w * 0.5, h * 0.215, u * 3, u * 2.2, 8), INK.lamp, 206, { ground: 1 });
+  // a clock that says eleven
+  const cx = w * 0.16, cy = h * 0.17, cr = u * 7; c.fillStyle = INK.white; c.beginPath(); c.arc(cx, cy, cr, 0, 7); c.fill(); pen(c, ell(cx, cy, cr, cr, 12), INK.g, lw * 1.3, 207, { close: true }); pen(c, [[cx, cy], [cx, cy - cr * 0.75]], INK.g, lw * 1.2, 208, { sharp: true }); pen(c, [[cx, cy], [cx - cr * 0.28, cy - cr * 0.45]], INK.g, lw * 1.5, 209, { sharp: true });
+}
+function corridorBack(c, w, h) {
+  const u = h / 100, lw = Math.max(1.4, u * 0.75), dw = Math.min(w * 0.26, h * 0.5), dx = w * 0.62, dy = h * 0.22, fy = h * 0.93;
+  // the floor: left of the door and right of it; the door stands on it
+  pen(c, [[0, fy], [dx, fy - 1]], INK.g, lw, 340, { a: 0.6, sharp: true }); pen(c, [[dx + dw, fy], [w, fy - 1]], INK.g, lw, 341, { a: 0.6, sharp: true });
+  // the classroom door with its glass, two shapes behind it
+  c.fillStyle = INK.white; c.fillRect(dx, dy, dw, fy - dy); fill(c, box4(dx, dy, dw, fy - dy), INK.T, 301, { sharp: true, gap: u * 2, a: 0.6, ground: 0.4, ang: -1.5 });
+  const gx = dx + dw * 0.18, gy = dy + h * 0.06, gw = dw * 0.64, gh = h * 0.32;
+  c.fillStyle = INK.white; c.fillRect(gx, gy, gw, gh); fill(c, box4(gx, gy, gw, gh), INK.lamp, 302, { sharp: true, a: 0.35, ground: 0.22 });
+  for (const [k, col, s] of [[0.36, INK.T, 303], [0.66, INK.M, 304]]) { const px = dx + dw * k, py = gy + gh * 0.45; fill(c, ell(px, py, dw * 0.09, dw * 0.11, 9), col, s, { a: 0.5, ground: 0.35 }); fill(c, [[px - dw * 0.15, gy + gh], [px - dw * 0.12, py + dw * 0.14], [px + dw * 0.12, py + dw * 0.14], [px + dw * 0.15, gy + gh]], col, s + 5, { a: 0.5, ground: 0.35 }); }
+  pen(c, box4(gx, gy, gw, gh), INK.g, lw * 1.3, 310, { sharp: true, close: true });
+  pen(c, [[dx, fy], [dx, dy], [dx + dw, dy], [dx + dw, fy]], INK.g, lw * 1.6, 311, { sharp: true });
+  fill(c, ell(dx + dw * 0.12, dy + (fy - dy) * 0.56, u * 1.6, u * 1.6, 7), INK.lamp, 312, { ground: 1 });
+  // the room's name on a plate over the door, clear of the picture's edge
+  const ps = Math.min(u * 6, dy * 0.42), pw = letterWidth('5H', ps) + ps * 1.1, px0 = dx + dw / 2 - pw / 2, py0 = dy - ps * 1.75; c.fillStyle = INK.white; c.fillRect(px0, py0, pw, ps * 1.5); pen(c, box4(px0, py0, pw, ps * 1.5), INK.g, lw, 314, { sharp: true, close: true });
+  letters(c, '5H', px0 + ps * 0.55, py0 + ps * 0.25, ps, INK.g, 313, { w: ps * 0.13 });
+  // coat hooks on a rail: one child's coat with a hood left hanging, and a scarf
+  const ry = h * 0.2; pen(c, [[w * 0.04, ry], [Math.min(dx - u * 5, w * 0.56), ry]], INK.wood, lw * 2.2, 319, { sharp: true });
+  for (let i = 0; i < 5; i++) { const hx = w * 0.08 + i * w * 0.1; if (hx > dx - u * 8) break; pen(c, [[hx, ry], [hx, ry + h * 0.035], [hx + u * 1.5, ry + h * 0.045]], INK.g, lw * 1.2, 320 + i, { sharp: true }); }
+  coat(c, w * 0.08, ry + h * 0.035, Math.min(w * 0.075, h * 0.2), h * 0.34, lw, 330, { col: INK.red, hood: 1 });
+}
+
+// ---------- people ----------
+// All in units of the head's radius, with the middle of the face at 0,0. `f` is the face as it is this instant.
+const LOOKS = {
+  T: { skin: INK.skinT, hair: INK.hairT, coat: INK.T, rx: 0.8, ry: 1.0, eye: 0.82, brow: 0.045, lip: '#b0606a' },
+  M: { skin: INK.skinM, hair: INK.hairM, coat: INK.M, rx: 0.9, ry: 0.98, eye: 1.05, brow: 0.085, lip: '#c62f3b' },
+  N: { skin: INK.skinM, hair: INK.hairM, coat: INK.N, rx: 0.92, ry: 0.92, eye: 1.2, brow: 0.07, lip: '#8a4a4a' },
+};
+const pose = {};
+function armTo(c, x0, y0, x1, y1, col, skin, seed, o = {}) {
+  const mx = o.via ? o.via[0] : (x0 + x1) / 2 + (o.bend || 0), my = o.via ? o.via[1] : (y0 + y1) / 2 + Math.abs(o.bend || 0) * 0.6 + 0.12;
+  c.strokeStyle = col; c.lineCap = 'round'; c.lineWidth = 0.4; c.globalAlpha = 0.92; c.beginPath(); c.moveTo(x0, y0); c.quadraticCurveTo(mx, my, x1, y1); c.stroke(); c.globalAlpha = 1;
+  c.strokeStyle = 'rgba(255,255,255,0.35)'; c.lineWidth = 0.05; for (const d of [-0.1, 0.06]) { c.beginPath(); c.moveTo(x0 + d, y0); c.quadraticCurveTo(mx + d, my, x1 + d, y1); c.stroke(); }
+  const h = ell(x1, y1, 0.2, 0.18, 8, 0.3, 0.12, seed); c.fillStyle = INK.white; trace(c, h); c.fill(); fill(c, h, skin, seed + 1, { ground: 0.55, a: 0.5, gap: 0.07 }); pen(c, h, INK.g, 0.045, seed + 2, { close: true });
+}
+function person(c, w, p, f, tms, st8) { // st8: { speaking, shake, hands:{l:[x,y]|null, r:[x,y]|null}, mood, hold }
+  const k = LOOKS[w], r = p.r, flap = st8.speaking ? 0.3 + 0.4 * Math.abs(Math.sin(tms / 62 + (w === 'M' ? 1 : 0))) : 0, sd = w === 'T' ? 1000 : w === 'M' ? 2000 : 3000;
+  c.save(); c.translate(p.x, p.y + (f.down - f.chin * 0.7) * r * 0.05); c.scale(r, r);
+  const lw = Math.max(0.045, 1.6 / r);
+  // ---- body
+  const sh = w === 'N' ? 1.0 : 1.3, body = [[-sh - 0.1, 4.6], [-sh, 1.55], [-sh * 0.62, 1.12], [-0.25, 0.98], [0.25, 0.98], [sh * 0.62, 1.12], [sh, 1.55], [sh + 0.1, 4.6]];
+  c.fillStyle = INK.white; trace(c, body, false); c.fill();
+  fill(c, body, k.coat, sd + 1, { gap: 0.11, a: 0.7, ground: 0.45, ang: w === 'M' ? -1.2 : -0.8 }); pen(c, body.slice(1, 7), INK.g, lw, sd + 2);
+  if (w === 'T') { // blouse, pearls, cardigan buttons
+    const v = [[-0.3, 0.98], [0, 1.75], [0.3, 0.98]]; c.fillStyle = INK.white; trace(c, v, true); c.fill(); pen(c, v, INK.g, lw * 0.8, sd + 3, { sharp: true });
+    for (let i = 0; i < 7; i++) { const a = Math.PI * (0.12 + 0.76 * i / 6), q = ell(-Math.cos(a) * 0.36, 1.02 + Math.sin(a) * 0.3, 0.05, 0.05, 6); c.fillStyle = INK.white; trace(c, q); c.fill(); pen(c, q, INK.g, lw * 0.6, sd + 10 + i, { close: true, j: 0.008 }); }
+    for (let i = 0; i < 2; i++) pen(c, ell(0, 2.05 + i * 0.42, 0.06, 0.06, 6), INK.g, lw, sd + 20 + i, { close: true, j: 0.01 });
+  }
+  if (w === 'M') { // the good coat: wide collar, big buttons, a scarf
+    for (const s of [-1, 1]) { const col = [[s * 0.2, 1.02], [s * 0.95, 1.3], [s * 0.5, 2.0], [s * 0.05, 1.5]]; fill(c, col, '#6e2140', sd + 30 + s, { ground: 0.6, gap: 0.09, sharp: true }); pen(c, col, INK.g, lw, sd + 33 + s, { sharp: true, close: true }); }
+    const sc = [[-0.34, 0.9], [0, 1.22], [0.34, 0.9], [0.3, 1.12], [0, 1.5], [-0.3, 1.12]]; fill(c, sc, INK.lamp, sd + 36, { ground: 0.8, gap: 0.07 }); pen(c, sc, INK.g, lw * 0.8, sd + 37, { close: true });
+    for (let i = 0; i < 2; i++) { const b = ell(0.02, 2.2 + i * 0.5, 0.1, 0.1, 8); fill(c, b, INK.lamp, sd + 40 + i, { ground: 0.9 }); pen(c, b, INK.g, lw * 0.8, sd + 42 + i, { close: true, j: 0.012 }); }
+  }
+  if (w === 'N') { // a neck, the collar and the straps of her school bag
+    const nk = [[-0.2, 1.14], [-0.19, 0.62], [0.19, 0.62], [0.2, 1.14]]; c.fillStyle = INK.white; trace(c, nk, true); c.fill(); fill(c, nk, k.skin, sd + 48, { sharp: true, ground: 0.5, gap: 0.1, a: 0.42, ang: -1.0 }); for (const s of [-1, 1]) pen(c, [[s * 0.19, 0.7], [s * 0.2, 1.1]], INK.g, lw, sd + 49 + s, { sharp: true });
+    for (const s of [-1, 1]) { const col = [[s * 0.05, 1.0], [s * 0.5, 1.06], [s * 0.3, 1.36]]; c.fillStyle = INK.white; trace(c, col, true); c.fill(); pen(c, col, INK.g, lw, sd + 50 + s, { sharp: true, close: true }); pen(c, [[s * 0.78, 1.25], [s * 0.72, 4.4]], INK.red, 0.16, sd + 53 + s, { a: 0.8, j: 0.02 }); }
+  }
+  // ---- neck and head
+  c.rotate(f.tilt + st8.shake + (w === 'N' ? f.down * 0.06 : 0));
+  const head = ell(0, 0, k.rx, k.ry, 14, 0.2, 0.03, sd + 60);
+  if (w === 'M') { const bun = ell(0.5, -0.98, 0.36, 0.32, 9, 0, 0.1, sd + 61); fill(c, bun, k.hair, sd + 62, { ground: 0.75, gap: 0.06, a: 0.8, ang: 0.4 }); pen(c, bun, INK.g, lw, sd + 63, { close: true }); }
+  if (w === 'N') for (const s of [-1, 1]) { const bu = ell(s * 1.2, -0.1, 0.33, 0.42, 9, s * 0.4, 0.14, sd + 64 + s); fill(c, bu, k.hair, sd + 66 + s, { ground: 0.75, gap: 0.06, a: 0.8, ang: s * 0.8 }); pen(c, bu, INK.g, lw, sd + 68 + s, { close: true }); const bb = ell(s * 0.94, -0.3, 0.1, 0.1, 6); fill(c, bb, INK.red, sd + 70 + s, { ground: 1 }); }
+  if (w === 'T') { const hb = ell(0, -0.2, 1.02, 1.0, 14, 0, 0.1, sd + 72); c.fillStyle = INK.white; trace(c, hb); c.fill(); fill(c, hb, k.hair, sd + 73, { ground: 0.55, gap: 0.08, a: 0.7, ang: 0.3 }); pen(c, hb, INK.g, lw * 0.8, sd + 74, { close: true, a: 0.6 }); }
+  c.fillStyle = INK.white; trace(c, head); c.fill(); fill(c, head, k.skin, sd + 75, { ground: 0.5, gap: 0.1, a: 0.42, ang: -1.0 }); pen(c, head, INK.g, lw * 1.15, sd + 76, { close: true });
+  // hair in front
+  if (w === 'T') { const fr = [[-0.78, -0.3], [-0.7, -0.82], [-0.25, -1.03], [0.3, -1.02], [0.72, -0.8], [0.78, -0.3], [0.45, -0.62], [0, -0.72], [-0.45, -0.6]]; fill(c, fr, k.hair, sd + 80, { ground: 0.7, gap: 0.07, a: 0.75, ang: 0.2 }); for (let i = 0; i < 6; i++) pen(c, ell(-0.62 + i * 0.25, -0.82 + Math.abs(i - 2.5) * 0.06, 0.12, 0.1, 6, i), INK.g, lw * 0.7, sd + 81 + i, { a: 0.5, close: true, j: 0.012 }); }
+  if (w === 'M') { const fr = [[-0.9, -0.1], [-0.8, -0.75], [-0.3, -1.0], [0, -0.96], [0.3, -1.0], [0.8, -0.75], [0.9, -0.1], [0.6, -0.6], [0.02, -0.78], [-0.6, -0.6]]; fill(c, fr, k.hair, sd + 90, { ground: 0.8, gap: 0.06, a: 0.85, ang: 1.2 }); pen(c, [[0.02, -0.97], [0.02, -0.78]], INK.white, lw, sd + 91, { a: 0.7 }); for (const s of [-1, 1]) pen(c, ell(s * 0.92, 0.32, 0.09, 0.12, 7), INK.lamp, lw * 1.2, sd + 92 + s, { close: true, j: 0.01 }); }
+  if (w === 'N') { const fr = [[-0.92, -0.05], [-0.82, -0.7], [-0.3, -0.94], [0.3, -0.94], [0.82, -0.7], [0.92, -0.05], [0.72, -0.42], [0.45, -0.3], [0.2, -0.46], [-0.1, -0.3], [-0.4, -0.46], [-0.7, -0.34]]; fill(c, fr, k.hair, sd + 95, { ground: 0.8, gap: 0.06, a: 0.85, ang: 1.4 }); }
+  // ---- cheeks
+  const bl = Math.max(f.blush, w === 'N' ? 0.35 : w === 'M' ? 0.2 : 0.12);
+  for (const s of [-1, 1]) fill(c, ell(s * 0.5, 0.3, 0.19, 0.13, 8), INK.red, sd + 100 + s, { ground: 0.25 * bl, a: 0.55 * bl, gap: 0.05, ang: -0.6 });
+  // ---- eyes and brows
+  const ex = 0.36, ey = -0.1, ew = 0.17 * k.eye, eh = 0.21 * k.eye * clamp(f.eye, 0.05, 1.6), away = f.away;
+  const px = clamp(f.gx * (1 - away) + away * 0.9, -1, 1) * ew * 0.5, py = clamp(f.gy * (1 - away) + f.down * 0.7 - away * 0.4, -1, 1) * eh * 0.42;
+  for (const s of [-1, 1]) {
+    if (f.eye < 0.22) { const up = f.mouth > 0.4 ? -1 : 1; pen(c, [[s * ex - ew, ey + 0.02 * up], [s * ex, ey + 0.09 * up], [s * ex + ew, ey + 0.02 * up]], INK.g, lw * 1.3, sd + 110 + s); }
+    else {
+      const e = ell(s * ex, ey, ew, eh, 9, 0.3); c.fillStyle = '#fff'; trace(c, e); c.fill(); pen(c, e, INK.g, lw, sd + 112 + s, { close: true, j: 0.012 });
+      c.fillStyle = INK.g; c.beginPath(); c.arc(s * ex + px, ey + py, Math.min(ew, eh) * 0.5, 0, 7); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(s * ex + px - 0.025, ey + py - 0.03, 0.022, 0, 7); c.fill();
+      if (f.brow > 0.25 || f.eye < 0.7) pen(c, [[s * ex - ew * 1.1, ey - eh * (0.75 - 0.5 * Math.max(0, f.brow)) + (s * -1) * 0], [s * ex + ew * 1.1, ey - eh * (0.75 - 0.5 * Math.max(0, f.brow))]], INK.g, lw * 1.2, sd + 114 + s, { sharp: true, j: 0.01 });
+      if (w === 'M') for (let i = 0; i < 3; i++) pen(c, [[s * (ex + ew * (0.5 + i * 0.3)), ey - eh * 0.75], [s * (ex + ew * (0.75 + i * 0.35)), ey - eh * 1.15]], INK.g, lw * 0.7, sd + 116 + i + s * 4, { sharp: true, j: 0.008 });
+    }
+    const up = 0.14 * f.bh + (s > 0 ? 0.13 * f.odd : 0), sl = f.brow * 0.13, bx = s * ex, by = ey - 0.34 - up - (w === 'T' ? 0.05 : 0);
+    pen(c, [[bx - s * ew * 1.15, by + sl], [bx, by - 0.035 - sl * 0.1], [bx + s * ew * 1.2, by - sl]], w === 'T' ? '#70767f' : INK.g, k.brow * 1.0, sd + 120 + s, { j: 0.012 });
+  }
+  if (w === 'T') { // glasses and their chain
+    for (const s of [-1, 1]) { pen(c, ell(s * ex, ey + 0.01, 0.27, 0.24, 10, 0.4), INK.T, lw * 1.4, sd + 130 + s, { close: true, j: 0.012 }); pen(c, [[s * (ex + 0.27), ey], [s * 0.74, ey + 0.05], [s * 0.82, 0.5], [s * 0.6, 0.95]], INK.lamp, lw * 0.7, sd + 133 + s, { a: 0.8 }); }
+    pen(c, [[-ex + 0.27, ey - 0.02], [0, ey - 0.07], [ex - 0.27, ey - 0.02]], INK.T, lw * 1.4, sd + 136);
+  }
+  if (w === 'N') for (let i = 0; i < 5; i++) { c.fillStyle = 'rgba(120,70,40,0.5)'; c.beginPath(); c.arc(-0.2 + i * 0.1, 0.2 + (i % 2) * 0.05, 0.016, 0, 7); c.fill(); }
+  // ---- nose
+  if (w === 'T') pen(c, [[-0.02, -0.02], [0.1, 0.24], [-0.04, 0.3]], INK.g, lw, sd + 140); else pen(c, [[-0.04, 0.16], [0.07, 0.24], [-0.03, 0.29]], INK.g, lw, sd + 140);
+  // ---- mouth
+  const mw = (w === 'N' ? 0.3 : 0.34) * f.mw, my = w === 'N' ? 0.52 : 0.56, cu = f.mouth * 0.2, op = clamp(f.open + flap, 0, 1.2) * 0.2;
+  const top = [[-mw, my - cu * 0.5], [-mw * 0.4, my + cu * 0.35 - op * 0.25], [mw * 0.4, my + cu * 0.35 - op * 0.25], [mw, my - cu * 0.5]];
+  if (op > 0.03) { const lip = [...top, [mw * 0.5, my + cu + op * 1.2], [-mw * 0.5, my + cu + op * 1.2]]; c.fillStyle = '#6b2530'; trace(c, lip); c.fill();
+    if (f.mw > 1.08 || f.open > 0.6) { c.save(); trace(c, lip); c.clip(); c.fillStyle = '#fff'; c.fillRect(-mw, my - 0.3, mw * 2, 0.3 + cu * 0.35 + op * 0.15); if (w === 'N') { c.fillStyle = '#6b2530'; c.fillRect(0.02, my - 0.3, 0.08, 0.6); } c.restore(); }
+    pen(c, [...lip, lip[0]], w === 'T' ? INK.g : k.lip, lw * (w === 'M' ? 1.8 : 1.2), sd + 150, { j: 0.012 }); }
+  else pen(c, top, w === 'T' ? INK.g : k.lip, lw * (w === 'M' ? 2.0 : 1.3), sd + 151, { j: 0.012 });
+  // ---- what a child draws beside a face
+  if (f.sweat > 0.15) for (let i = 0; i < 2; i++) { const t = ((tms / 900 + i * 0.5) % 1), sx = w === 'N' ? 0.42 + i * 0.3 + t * 0.12 : (w === 'M' ? -1 : 1) * (0.86 + i * 0.16), sy = w === 'N' ? -1.08 - i * 0.1 - t * 0.28 : -0.6 + t * 0.5 + i * 0.2, d = [[sx, sy - 0.17], [sx + 0.055, sy - 0.02], [sx + 0.075, sy + 0.06], [sx, sy + 0.11], [sx - 0.075, sy + 0.06], [sx - 0.055, sy - 0.02]]; c.globalAlpha = f.sweat * (1 - t * 0.6); c.fillStyle = INK.white; trace(c, d); c.fill(); fill(c, d, INK.blue, sd + 160 + i, { ground: 0.6, still: true }); pen(c, d, INK.blue, lw * 0.8, sd + 162 + i, { close: true, still: true, j: 0.004 }); c.globalAlpha = 1; }
+  c.restore();
+  // marks above the head, upright
+  const m = st8.quiet ? '' : st8.mood, sde = (w === 'T' ? -1 : 1) * (st8.inner ? -1 : 1), hx = p.x + sde * r * 1.22, hy = p.y - r * 0.95, ms = r * 0.5;
+  if (m === 'puzzled') letters(c, '?', hx - ms * 0.3, hy - ms * 0.4 + Math.sin(tms / 400) * r * 0.03, ms, INK.red, sd + 170, { w: ms * 0.15 });
+  if (m === 'shock' || m === 'fear') { // a wedge and a round dot, so that it stays an exclamation mark when it is small
+    const y0 = hy - ms * 0.62, hh = ms * 1.2, ww = ms * 0.21, wedge = [[hx - ww, y0], [hx + ww, y0], [hx + ww * 0.34, y0 + hh * 0.62], [hx - ww * 0.34, y0 + hh * 0.62]];
+    c.fillStyle = INK.red; c.beginPath(); wedge.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.closePath(); c.fill(); pen(c, wedge, INK.red, Math.max(1, ms * 0.05), sd + 171, { close: true, sharp: true });
+    c.beginPath(); c.arc(hx, y0 + hh * 0.9, ww * 0.8, 0, 7); c.fill(); }
+  if (m === 'angry') { const q = []; for (let i = 0; i < 9; i++) q.push([hx + Math.cos(i * 1.9) * ms * (0.2 + i * 0.045), hy + Math.sin(i * 1.9) * ms * (0.2 + i * 0.045)]); pen(c, q, INK.g, Math.max(1.5, r * 0.05), sd + 172, { j: r * 0.03 }); }
+  if (m === 'proud' || m === 'laugh') for (let i = 0; i < 3; i++) { const a = -Math.PI / 2 + (i - 1) * 0.42 + sde * 0.55; pen(c, [[p.x + Math.cos(a) * r * 1.16, p.y + Math.sin(a) * r * 1.2], [p.x + Math.cos(a) * r * 1.36, p.y + Math.sin(a) * r * 1.4]], INK.lamp, Math.max(2, r * 0.07), sd + 173 + i, { sharp: true }); }
+  if (m === 'squint') for (let i = 0; i < 2; i++) pen(c, [[p.x + (w === 'M' ? -1 : 1) * r * (1.0 + i * 0.14), p.y - r * 0.35], [p.x + (w === 'M' ? -1 : 1) * r * (1.12 + i * 0.14), p.y - r * 0.12]], INK.g, Math.max(1.5, r * 0.045), sd + 176 + i, { sharp: true, a: 0.7 });
+}
+// a sheet of paper with a few written lines, somewhere on the stage
+function sheet(c, x, y, w, h, rot, seed, o = {}) {
+  c.save(); c.translate(x, y); c.rotate(rot); c.fillStyle = o.col || INK.white; c.fillRect(-w / 2, -h / 2, w, h); const lw = Math.max(1.2, h * 0.035);
+  pen(c, box4(-w / 2, -h / 2, w, h), INK.g, lw, seed, { sharp: true, close: true, j: h * 0.015 });
+  const n = Math.min(o.lines == null ? 3 : o.lines, o.word ? 3 : 9), y0 = o.word ? h * 0.02 : -h * 0.25; for (let i = 0; i < n; i++) pen(c, [[-w * 0.36, y0 + i * h * (o.word ? 0.16 : 0.2)], [w * (0.36 - (i === n - 1 ? 0.25 : 0)), y0 + i * h * (o.word ? 0.16 : 0.2)]], o.ink || INK.g, lw * 0.8, seed + 1 + i, { a: 0.55, j: h * 0.012 });
+  if (o.sign && !o.tries) signature(c, w * 0.02, h * 0.16, w * 0.38, h * 0.18, o.sign, lw * 1.1, seed + 9, o.signK == null ? 1 : o.signK);
+  if (o.tries != null) for (let i = 0; i < 4; i++) { const k = clamp(o.tries - i, 0, 1); if (k <= 0) break; const [tx, ty] = TRY[i]; signature(c, w * tx, h * ty, w * 0.3, h * 0.15, o.sign, lw * 1.1, seed + 30 + i, Math.min(1, k * 1.35)); if (i < 3 && k > 0.8) pen(c, [[w * (tx - 0.03), h * (ty + 0.1)], [w * (tx + 0.33), h * (ty + 0.04)]], INK.g, lw, seed + 40 + i, { sharp: true, a: 0.8 }); }
+  if (o.word) { const ts = Math.min(h * 0.26, w / (o.word.length * 0.95)); letters(c, o.word, -letterWidth(o.word, ts) / 2, -h * 0.4, ts, o.ink || INK.g, seed + 12, { w: ts * 0.14 }); }
+  c.restore();
+}
+const TRY = [[-0.4, -0.02], [0.04, -0.02], [-0.4, 0.22], [0.04, 0.22]]; // where on the sheet each try at a signature stands
+const SIGN = [[0, 0.6], [0.2, 0], [0.36, 0.78], [0.56, 0.1], [0.72, 0.62], [1, 0.4]];
+function signPt(x0, y0, sw, sh, k) { const n = (SIGN.length - 1) * clamp(k, 0, 1), i = Math.min(SIGN.length - 2, Math.floor(n)), f = n - i; return [x0 + (SIGN[i][0] + (SIGN[i + 1][0] - SIGN[i][0]) * f) * sw, y0 + (SIGN[i][1] + (SIGN[i + 1][1] - SIGN[i][1]) * f) * sh]; }
+function signature(c, x0, y0, sw, sh, col, lw, seed, k) { // six strokes, drawn as far as k says (0..1)
+  if (k <= 0.02) return; const n = (SIGN.length - 1) * clamp(k, 0, 1), q = []; for (let i = 0; i <= Math.floor(n); i++) q.push([x0 + SIGN[i][0] * sw, y0 + SIGN[i][1] * sh]); if (n - Math.floor(n) > 0.02) q.push(signPt(x0, y0, sw, sh, k));
+  if (q.length > 1) pen(c, q, col, lw, seed, { j: sh * 0.05 });
+}
+function jar(c, x, y, u, seed) { // plum jam with a cloth lid
+  const jw = u * 0.36, jh = u * 0.46, b = [[x - jw / 2, y], [x - jw / 2, y - jh * 0.8], [x - jw * 0.36, y - jh], [x + jw * 0.36, y - jh], [x + jw / 2, y - jh * 0.8], [x + jw / 2, y]];
+  c.fillStyle = INK.white; trace(c, b, true); c.fill(); fill(c, b, '#7a2350', seed, { ground: 0.75, gap: u * 0.035, a: 0.8, sharp: true }); pen(c, b, INK.g, Math.max(1.3, u * 0.03), seed + 1, { sharp: true, close: true, j: u * 0.008 });
+  const lid = [[x - jw * 0.62, y - jh * 0.92], [x - jw * 0.4, y - jh * 1.22], [x + jw * 0.4, y - jh * 1.22], [x + jw * 0.62, y - jh * 0.92]]; c.fillStyle = INK.white; trace(c, lid, true); c.fill(); fill(c, lid, INK.red, seed + 2, { ground: 0.35, gap: u * 0.04, a: 0.6, sharp: true, ang: 0 }); pen(c, lid, INK.g, Math.max(1.2, u * 0.028), seed + 3, { sharp: true, close: true, j: u * 0.008 });
+  c.fillStyle = INK.white; c.fillRect(x - jw * 0.3, y - jh * 0.62, jw * 0.6, jh * 0.3); pen(c, box4(x - jw * 0.3, y - jh * 0.62, jw * 0.6, jh * 0.3), INK.g, Math.max(1, u * 0.02), seed + 4, { sharp: true, close: true, j: u * 0.005 });
+}
+
+// SHE SAYS: the page. Everything is drawn on one canvas and every sound is made here; nothing is loaded.
+const VERSION = 'art 2';
+const cv = document.getElementById('c'), g = cv.getContext('2d'), live = document.getElementById('live');
+const now = () => performance.now();
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v, lerp = (a, b, t) => a + (b - a) * t, ease = t => t * t * (3 - 2 * t);
+const hash = str => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
+
+// ---------- what is kept between visits (a frame may forbid it) ----------
+const KEY = 'she-says-v1';
+let S = { mute: false, seen: {} };
+try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j && typeof j === 'object') S = Object.assign(S, j); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+
+// ---------- colours ----------
+const C = { paper: INK.paper, ink: INK.g, T: INK.T, M: INK.M, N: '#4d5060', pencil: '#6a6d78', red: INK.red, soft: '#b5b2a6', white: INK.white };
+const NAME = { T: 'Mrs Hill', M: 'Mama', N: 'Nika', L: 'The letter' };
+const FONT = { T: 'Georgia, "Times New Roman", "DejaVu Serif", serif', M: 'Georgia, "Times New Roman", "DejaVu Serif", serif', N: '"Segoe Print", "Chalkboard SE", "Comic Sans MS", "Trebuchet MS", Verdana, "DejaVu Sans", sans-serif', L: '"Courier New", monospace' };
+const font = (who, px, x = '') => `${x}${who === 'M' ? 'italic ' : ''}${Math.round(px * 10) / 10}px ${FONT[who] || FONT.N}`;
+
+// ---------- size and layout ----------
+let W = 0, H = 0, DPR = 1, L = {}, dprCap = 2; // dprCap comes down by itself on a device that draws slowly (see the loop)
+function safe() { const cs = getComputedStyle(document.getElementById('sa')); return ['Top', 'Right', 'Bottom', 'Left'].map(k => parseFloat(cs['padding' + k]) || 0); }
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, dprCap); W = Math.max(200, window.innerWidth); H = Math.max(200, window.innerHeight);
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  const [st_, sr, sb, sl] = safe(), land = W >= H * 1.15, x0 = sl, y0 = st_, w = W - sl - sr, h = H - st_ - sb;
+  L = { land, x0, y0, w, h };
+  if (land) { // the three of them in a row; under each, her words
+    const sh = Math.round(h * 0.56), r = Math.min(sh * 0.235, w * 0.075); L.stage = { x: x0, y: y0, w, h: sh }; L.panel = { x: x0, y: y0 + sh, w, h: h - sh }; L.fs = clamp(Math.min(w / 3 / 15.5, (h - sh) / 9.2), 11.5, 34);
+    L.who = { T: { x: x0 + w / 6, y: y0 + sh * 0.41, r }, M: { x: x0 + w * 5 / 6, y: y0 + sh * 0.45, r }, N: { x: x0 + w / 2, y: y0 + sh * 0.66, r: r * 0.74 } };
+  } else { // a phone held upright: the picture above, the words below it. The two women stand apart far enough for Nika and for what goes on over her head.
+    const sh = Math.round(h * 0.40), r = Math.min(w * 0.128, sh * 0.155); L.stage = { x: x0, y: y0, w, h: sh }; L.panel = { x: x0, y: y0 + sh, w, h: h - sh }; L.fs = clamp(Math.min(w / 23, (h - sh) / 22), 12, 28);
+    L.who = { T: { x: x0 + w * 0.17, y: y0 + sh * 0.4, r }, M: { x: x0 + w * 0.826, y: y0 + sh * 0.445, r }, N: { x: x0 + w * 0.508, y: y0 + sh * 0.745, r: r * 0.74 } };
+  }
+  L.pad = Math.round(L.fs * 0.7); L.lh = Math.round(L.fs * 1.38);
+  L.mute = { x: x0 + w - L.fs * 2.3, y: y0 + L.fs * 0.4, w: L.fs * 1.8, h: L.fs * 1.8 };
+  L.room = roomOf();
+  Object.assign(POS, L.who); cam.snap = true; makePage(W, H, DPR); makeBack('class', L.stage, DPR, classroom); makeBack('kitchen', L.stage, DPR, kitchen); makeBack('corridor', L.stage, DPR, corridorBack);
+  dirty = true;
+}
+// where the things on the classroom wall are: eyes look at them, and the clock, the window and the door are drawn live
+function roomOf() {
+  const s = L.stage, T = L.who.T, M = L.who.M, N = L.who.N, r = T.r, cr = clockR(s.w, s.h), m = L.mute, R = { cr };
+  if (L.land) {
+    const dx = s.x + s.w * 0.008, dw = clamp(T.x - r * 1.3 - dx, s.w * 0.045, s.w * 0.085), dy = s.y + s.h * 0.05;
+    R.door = { x: dx, y: dy, w: dw }; R.glass = { x: dx + dw * 0.16, y: dy + s.h * 0.035, w: dw * 0.68, h: s.h * 0.36 };
+    R.clock = { x: N.x, y: s.y + s.h * 0.03 + cr };
+    const bx = T.x + r * 1.75, bw = N.x - cr - r * 0.2 - bx; R.board = { x: bx, y: s.y + s.h * 0.07, w: bw, h: Math.min(s.h * 0.3, bw * 0.6) };
+    const wx = N.x + cr + r * 0.3; R.win = { x: wx, y: s.y + s.h * 0.07, w: Math.min(s.h * 0.5, M.x - r * 1.3 - wx), h: s.h * 0.36 };
+    const cw = r * 0.72, cy = Math.max(s.y + s.h * 0.1, m.y + m.h + 6); R.coat = { x: Math.min(s.x + s.w - cw * 0.75, M.x + r * 1.85), y: cy, w: cw, h: Math.min(s.h * 0.46, M.y + r * 0.8 - cy) };
+  } else {
+    const dx = s.x + s.w * 0.015, dw = s.w * 0.145, dy = s.y + s.h * 0.04;
+    R.door = { x: dx, y: dy, w: dw }; R.glass = { x: dx + dw * 0.16, y: dy + s.h * 0.025, w: dw * 0.68, h: Math.max(s.h * 0.12, T.y - r * 1.2 - dy - s.h * 0.035) };
+    R.board = { x: s.x + s.w * 0.29, y: s.y + s.h * 0.06, w: s.w * 0.235, h: s.h * 0.17 };
+    R.clock = { x: s.x + s.w * 0.6, y: s.y + s.h * 0.04 + cr };
+    R.win = { x: s.x + s.w * 0.685, y: s.y + s.h * 0.045, w: s.w * 0.165, h: s.h * 0.22 };
+    const cw = s.w * 0.075, cy = Math.max(s.y + s.h * 0.12, m.y + m.h + 6); R.coat = { x: s.x + s.w - cw * 0.85, y: cy, w: cw, h: Math.max(s.h * 0.1, Math.min(s.h * 0.17, M.y - r * 1.05 - cy)) };
+  }
+  return R;
+}
+let dirty = true;
+
+// ---------- text ----------
+// tokens: [{text, kind:'plain'|'slot'|'ink', slot}] -> words placed in lines; returns {lines, h, rects[slot] = [[x,y,w,h]...]}
+function place(tokens, x, y, maxW, fnt, lh) {
+  g.font = fnt; const sp = g.measureText(' ').width, words = [];
+  for (const tk of tokens) { const parts = tk.text.split(/(\s+)/); for (const p of parts) { if (!p) continue; if (/^\s+$/.test(p)) { if (words.length) words[words.length - 1].space = true; } else words.push({ text: p, kind: tk.kind, slot: tk.slot, w: g.measureText(p).width, space: false, glue: false }); } }
+  // punctuation written as its own token sticks to the word before it
+  for (let i = 1; i < words.length; i++) if (/^[.,!?:;]+$/.test(words[i].text) && !words[i - 1].space) words[i].glue = true;
+  let cx = x, cy = y, wide = 0; const rects = {};
+  for (let i = 0; i < words.length; i++) {
+    const wd = words[i]; let run = wd.w, j = i + 1; while (j < words.length && words[j].glue) run += words[j++].w;
+    if (cx > x && cx + run > x + maxW + 0.5) { cx = x; cy += lh; }
+    wd.x = cx; wd.y = cy; cx += wd.w; wide = Math.max(wide, cx - x); if (wd.w > maxW + 0.5) wide = Math.max(wide, wd.w);
+    if (wd.kind === 'slot') (rects[wd.slot] = rects[wd.slot] || []).push([wd.x, wd.y, wd.w, lh]);
+    if (wd.space) cx += sp;
+  }
+  return { words, h: cy - y + lh, wide, rects };
+}
+const plain = text => [{ text, kind: 'plain' }];
+function stripTokens(v) {
+  if (!v.strip) return plain(v.spoken || v.text || '');
+  let k = 0; return v.strip.map(p => typeof p === 'string' ? { text: p, kind: 'plain' } : p.ink ? { text: p.ink, kind: 'ink' } : { text: p.o[v.sel[k]], kind: 'slot', slot: k++ });
+}
+
+// ---------- the story ----------
+let st = start(), V = view(st), ui = null, hinted = false, flips = 0, saidCount = 0; // flips, saidCount: what the player has done so far in this visit
+const mood = { T: 'stern', M: 'smile', N: 'neutral' }, gest = { jar: 'none', folder: 0, paper: 0, pat: 0, shake: 0, stand: 0, leaflet: 0, phone: 0, pen: 1 };
+let scene = 'class', pending = [], replaying = false, acts = []; // acts: everything done in this run, kept so that a reload goes on where it was
+const face = { T: null, M: null, N: null };
+
+function words(text) { return text.split(/\s+/).filter(Boolean); }
+const syl = w => Math.max(1, (w.toLowerCase().replace(/[^a-z]/g, '').match(/[aeiouy]+/g) || []).length);
+const VOICE = { T: { per: 0.105, gap: 0.05 }, M: { per: 0.125, gap: 0.06 }, N: { per: 0.09, gap: 0.04 }, L: { per: 0.05, gap: 0.03 } };
+// when each word of a spoken text becomes visible (seconds from its start), and how long the whole takes
+function timing(who, text, loud) {
+  const vc = VOICE[who] || VOICE.N, ws = words(text), at = []; let t = 0;
+  for (const w of ws) { at.push(t); t += syl(w) * vc.per * (loud ? 1.5 : 1) + vc.gap + (/[.?!]$/.test(w) ? (loud ? 0.2 : 0.16) : /[,:]$/.test(w) ? 0.08 : 0); }
+  return { at, dur: t };
+}
+const CAM_MS = 460;
+function enter(first) {
+  hot = []; // the old drawing must never take input for the new exchange
+  V = view(st); const t = now(), camWas = cam.name, sceneWas = scene;
+  ui = { t0: t, delay: 0, done: false, focus: 0, rub: {}, flies: [], busy: 0, prevSaid: ui && ui.said ? ui.said : null };
+  dir = { pose: { T: {}, M: {}, N: {} }, look: {}, front: {} }; cues = [];
+  if (V.kind === 'scene') scene = V.id;
+  if (scene !== sceneWas) cam.snap = true;
+  if (prop.leaflet === 'M') prop.leafHand = 'r'; // taken with one hand on the last screen, held to her from now on
+  // the picture moves nearer or back; whoever speaks waits until it has arrived, so nothing moves while somebody reads
+  cam.name = camFor(); if (cam.name !== camWas) { cam.from = { x: cam.x, y: cam.y, z: cam.z }; cam.t0 = t; }
+  const moved = cam.name !== camWas && !cam.snap && !replaying;
+  // who speaks what, in which box
+  let who = null, text = '', loud = false;
+  if (V.kind === 'pass') { who = V.from; text = V.said; loud = V.loud; }
+  if (V.kind === 'line') { who = V.who; text = V.text; loud = V.loud; }
+  if (V.kind === 'react') { who = V.who; text = V.text; }
+  ui.who = who; ui.text = text; ui.loud = !!loud;
+  if (moved && (V.kind === 'pass' || V.kind === 'line' || V.kind === 'pick')) ui.delay = CAM_MS + 20;
+  // a reaction waits until Nika has said her sentence; the slip with her words goes to the ear of whoever listens
+  if (V.kind === 'react' && V.spoken && !V.redoNoSay) { const d = timing('N', V.spoken).dur; ui.delay = d * 1000 + 250; say('N', V.spoken, t / 1000 + 0.05, false, V.lie); sfx('pass', t / 1000 + d * 0.6); for (const w of (V.to === 'both' ? ['T', 'M'] : [V.to === 'N' ? V.from : V.to])) ui.flies.push({ to: w, t0: t, dur: ui.delay, voice: true }); }
+  if (V.kind === 'line' && V.redo) ui.flies.push({ to: V.to, t0: t, dur: 600, voice: true });
+  if (text) { ui.tm = timing(who === 'L' ? 'L' : who, text, loud); if (who !== 'L') say(who, text, (t + ui.delay) / 1000 + 0.05, loud); }
+  if (V.kind === 'react' && V.text2) { ui.at2 = (ui.tm ? ui.tm.dur : 0) + 0.45; ui.tm2 = timing(V.who2, V.text2); say(V.who2, V.text2, (t + ui.delay) / 1000 + ui.at2 + 0.05); }
+  if (V.kind === 'pick') { ui.tm = timing('T', V.T); ui.tm2 = timing('M', V.M); say('T', V.T, (t + ui.delay) / 1000 + 0.05); say('M', V.M, (t + ui.delay) / 1000 + 0.35); ui.focus = 2; }
+  if (V.kind === 'pass') ui.said = V.own || V.from === 'L' ? null : { who: V.from, text: V.said, loud: V.loud }; else if (V.kind === 'react') ui.said = ui.prevSaid;
+
+  // faces. A face answers when the words have reached it: after Nika's sentence, or when the slip has arrived
+  if (V.expr) for (const w in V.expr) { const late = V.kind === 'react' && ui.delay ? ui.delay + (w === V.who ? 0 : 350) : V.redo && w === V.to ? 600 : 0; if (late) pending.push({ at: t + late, w, e: V.expr[w] }); else mood[w] = V.expr[w]; }
+  if (V.kind === 'react' && V.lie && !V.demo) mood.N = 'sweat';
+  if (V.kind === 'pass' && !V.own && V.to !== 'N' && V.from !== 'L' && !(V.expr && V.expr[V.to])) mood[V.to] = 'neutral';
+  if (V.kind === 'pass' && !(V.expr && V.expr.N)) mood.N = 'neutral';
+  if (V.gest) for (const k in V.gest) { if (ui.delay) pending.push({ at: t + ui.delay, gk: k, gv: V.gest[k] }); else setGest(k, V.gest[k]); }
+  if (V.kind === 'pass' || V.kind === 'line') { gest.pat = V.gest && V.gest.pat ? gest.pat : 0; if (!(V.gest && 'shake' in V.gest)) gest.shake = 0; }
+  if (V.bell) sfx('bell', (t + ui.delay) / 1000 + 0.05); if (V.knock) sfx('knock', (t + ui.delay) / 1000 + 0.05); if (V.challenge) sfx('sting', t / 1000 + 0.05);
+  // the glass sounds when the jar is lifted or set down
+  if (V.gest && V.gest.jar) sfx('clink', (t + ui.delay) / 1000 + (V.gest.jar === 'desk' ? (st.pc === PLACE.jam && !st.ch ? 0.5 : 3.05) : V.gest.jar === 'bag' ? 0.45 : 1.0));
+  if (V.gest && (V.gest.paper || V.gest.folder || V.gest.leaflet)) sfx('paper', (t + ui.delay) / 1000 + 0.1);
+  if (V.kind === 'end') { S.seen[V.id] = 1; save(); const up = V.id === 'isay' ? [14, 18, 21, 25] : V.id === 'word' ? [14, 16, 18, 21] : V.id === 'lovely' ? [14, 17, 20, 22] : [14, 15]; up.forEach((n, i) => ev('toy', t / 1000 + 0.3 + i * 0.24, [deg(n), 0.16, 1.8])); }
+  direct();
+  log(); announce(); dirty = true;
+}
+function announce() { // for a screen reader: the words on the screen
+  let t = '';
+  if (V.kind === 'pass') t = `${NAME[V.from]}: ${V.said2 ? V.said2 + ' ' : ''}${V.said} Nika is about to say: ${stripText(V.strip, V.sel)}`;
+  else if (V.kind === 'react') t = `Nika said: ${V.spoken} ${V.text ? NAME[V.who] + ': ' + V.text : ''}`;
+  else if (V.kind === 'line') t = `${NAME[V.who]}: ${V.text}`;
+  else if (V.kind === 'pick') t = `Mrs Hill: ${V.T} Mama: ${V.M} Choose: her words, her words, or your own.`;
+  else if (V.kind === 'end') t = `${V.title}. ${V.line}`;
+  if (V.note) t += ' Note: ' + V.note; live.textContent = t;
+}
+const spokenMs = () => (V.kind === 'react' && ui.tm2 ? ui.at2 + ui.tm2.dur : V.kind === 'pick' ? Math.max(ui.tm.dur, 0.3 + ui.tm2.dur) : ui.tm ? ui.tm.dur : 0) * 1000 + 150;
+function typed() { return now() - ui.t0 - ui.delay >= spokenMs(); }
+// everything on this screen has been said and done: the words, the faces, and what the hands were doing
+const settled = () => typed() && !pending.length && now() >= ui.busy;
+// how long nothing has happened since the speaker finished or the player last did something (ms)
+const idle = () => typed() ? now() - Math.max(ui.t0 + ui.delay + spokenMs(), ui.lastAct || 0) : 0;
+// The red line under the strip. Until the first sentence has been said it tells what to do; later it only speaks up when
+// the player has done nothing for a while.
+const HINT_TAP = 'Your turn. Pencil words are yours: tap one to change it. Then say it.', HINT_KEYS = 'Your turn. Arrow keys choose a pencil word, Space changes it, Enter says it.', HINT_INK = 'That word is in ink. It stays.';
+function hintFor(v) {
+  if (v.kind !== 'pass' || v.demo) return null;
+  if (ui.inkAt != null && now() - ui.inkAt < 3200) return HINT_INK;
+  if (saidCount === 0 && !v.challenge) return flips === 0 ? (usedKeys ? HINT_KEYS : HINT_TAP) : (usedKeys ? 'Now say it: press Enter.' : 'Now say it.');
+  if (idle() > (saidCount < 3 ? 9000 : 20000)) return v.from === 'L' ? 'Mama is waiting. Say it.' : 'They are waiting. Say it.';
+  return null;
+}
+const pargs = waiting => ({ hint: hintFor(V), waiting, said: ui.said, second: second() });
+const second = () => V.kind === 'react' && !!V.text2 && now() - ui.t0 - ui.delay >= ui.at2 * 1000;
+function finish() {
+  // Settle this view only. Both replies share its clock; the flying slip and
+  // the pencil have their own clocks. Never call act() to finish a reveal.
+  ui.lastAct = now(); ui.t0 = ui.lastAct - ui.delay - (V.kind === 'end' ? 1200 : spokenMs()) - 1;
+  ui.flies = []; ui.rub = {};
+  for (const p of pending) applyP(p);
+  pending = []; runCues(true); ui.busy = 0; ui.snap = true; cam.snap = true;
+  if (prop.sign != null) prop.sign = Math.min(prop.sign, now() - 5000); if (prop.tries != null) prop.tries = Math.min(prop.tries, now() - 9000);
+  endLineSound(); dirty = true; lastBoil = -1;
+}
+function writing() { return Object.values(ui.rub).some(t => now() - t < 420); }
+function reveal(x, y, hit) {
+  // Only swallow a second tap in the same spot, or a repeated activation
+  // key. A deliberate click on another control still works immediately.
+  const r = ui.reveal;
+  if (r && now() - r.t < 400 && (x == null ? r.x == null : Math.hypot(x - r.x, y - r.y) <= 20)) return true;
+  // A real control stays live during a pencil edit or the end-title animation.
+  if ((hit && V.kind === 'end') || (ui.readyDrawn && (hit || !writing()))) return false;
+  ui.reveal = { t: now(), x, y };
+  finish(); return true;
+}
+function applyP(p) { if (p.w) mood[p.w] = p.e; else setGest(p.gk, p.gv); }
+const RUNV = 2;
+function keepRun() { S.run = { v: RUNV, acts, again: !!st.f.again, t: Date.now() }; save(); }
+function doAct(a) {
+  const k = V.kind, demo = !!V.demo; act(st, a);
+  if (!replaying) { acts.push(a); keepRun(); }
+  if (a[0] === 'say' && k === 'pass' && !demo) saidCount++;
+  if (a[0] === 'flip') { V = view(st); if (!demo) { flips++; hinted = true; ui.lastAct = now(); } ui.rub[a[1]] = now(); if (demo) ui.flipAt = now(); sfx('rub', now() / 1000); sfx('write', now() / 1000 + 0.16); log(); announce(); dirty = true; return; }
+  for (const p of pending) applyP(p); pending = []; runCues(true);
+  enter(); ui.prevKind = k;
+}
+function fresh(again) { st = start(again ? { again: 1 } : undefined); Object.assign(mood, { T: 'stern', M: 'smile', N: 'neutral' }); Object.assign(gest, { jar: 'none', folder: 0, paper: 0, pat: 0, shake: 0, stand: 0, leaflet: 0, phone: 0, pen: 1 }); scene = 'class'; pending = []; cues = []; resetProps(); for (const w of ['T', 'M', 'N']) { pose[w] = null; delete Q[w]; } cam.name = 'wide'; cam.snap = true; ui = null; acts = []; }
+function restart() { fresh(true); keepRun(); enter(); }
+// A reload goes on where the story was: the same actions are done again, silently, and each screen is settled at once.
+function resume() {
+  const r = S.run; if (!r || r.v !== RUNV || !Array.isArray(r.acts) || !(Date.now() - r.t < 6 * 3600e3) || (!r.acts.length && !r.again)) return false;
+  try {
+    replaying = true; fresh(r.again); enter(); finish();
+    for (const a of r.acts) { if (!Array.isArray(a) || !moves(st).some(m => m[0] === a[0] && m[1] === a[1])) break; doAct(a); if (a[0] !== 'flip') finish(); acts.push(a); }
+    replaying = false; ui.rub = {}; return true;
+  } catch (e) { replaying = false; fresh(false); return false; }
+}
+
+// ---------- input ----------
+let hot = []; // [{x,y,w,h,do}] rebuilt at every draw
+let usedKeys = false; // somebody plays by keyboard: the first hint then names the keys
+const inside = (r, x, y) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
+function press(x, y) {
+  wake();
+  if (inside(L.mute, x, y)) { S.mute = !S.mute; save(); if (!S.mute) wake(); dirty = true; return; }
+  const hit = hot.findLast(h => inside(h, x, y));
+  if (reveal(x, y, hit) || V.demo) return;
+  if (hit) { hit.do(); return; }
+  if (V.kind === 'pass' || V.kind === 'pick' || V.kind === 'end') { nudge(x, y); return; } // a tap on something that does nothing: show where the next step is
+  go();
+}
+let lastXY = [0, 0];
+function nudge(x, y) { if (V.demo || (V.kind !== 'end' && !typed())) return; if (ui.nudge && now() - ui.nudge.t < 500) return; ui.nudge = { x, y, t: now() }; sfx('tap', now() / 1000); dirty = true; }
+function go() { // tap anywhere or Enter on a screen without a choice
+  if (now() - ui.t0 < 250) return; sfx('tap', now() / 1000);
+  if (!settled()) { finish(); return; } // the first press lets words and hands finish; the next one goes on
+  doAct(['next']);
+}
+function sayIt() { if (V.kind !== 'pass') return; if (now() - ui.t0 < 200) return; doAct(['say']); }
+cv.addEventListener('pointerdown', e => { e.preventDefault(); cv.focus(); const r = cv.getBoundingClientRect(); press(e.clientX - r.left, e.clientY - r.top); });
+cv.addEventListener('wheel', () => { if (V.kind === 'pass' || V.kind === 'pick' || V.kind === 'end') nudge(lastXY[0], lastXY[1]); }, { passive: true }); // there is nothing to scroll to
+cv.addEventListener('pointermove', e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; lastXY = [x, y]; let h = inside(L.mute, x, y); for (const k of hot) if (inside(k, x, y)) h = true; cv.style.cursor = h ? 'pointer' : 'default'; });
+for (const n of ['touchstart', 'touchmove', 'gesturestart', 'contextmenu', 'dblclick']) document.addEventListener(n, e => e.preventDefault(), { passive: false });
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key; wake(); if (!usedKeys && (k.startsWith('Arrow') || k === 'Tab' || k === 'Enter' || k === ' ')) { usedKeys = true; dirty = true; }
+  if (k === 'm' || k === 'M') { S.mute = !S.mute; save(); dirty = true; return; }
+  if (k === 'Enter' || k === ' ') {
+    e.preventDefault();
+    if (e.repeat || reveal()) return;
+  }
+  if (V.kind === 'end') { if (k === 'Enter' || k === ' ' || k === 'r' || k === 'R') { e.preventDefault(); restart(); } return; }
+  if (V.demo) { if (k.startsWith('Arrow')) { if ((!typed() || pending.length) && now() - ui.t0 > 200) finish(); ui.hurry = true; dirty = true; e.preventDefault(); } return; }
+  if ((V.kind === 'pass' || V.kind === 'pick') && !typed()) { if ((k === 'Enter' || k === ' ' || k.startsWith('Arrow')) && now() - ui.t0 > 200) { finish(); e.preventDefault(); } return; }
+  if (V.kind === 'pass') {
+    const n = V.sel.length;
+    if (k === 'ArrowLeft') { ui.focus = (ui.focus + n - 1) % n; dirty = true; e.preventDefault(); }
+    else if (k === 'ArrowRight' || k === 'Tab') { ui.focus = (ui.focus + 1) % n; dirty = true; e.preventDefault(); }
+    else if (k === 'ArrowUp' || k === 'ArrowDown' || k === ' ') { doAct(['flip', ui.focus]); e.preventDefault(); }
+    else if (k === 'Enter') { sayIt(); e.preventDefault(); }
+    ui.keys = true; return;
+  }
+  if (V.kind === 'pick') {
+    const o = ['T', 'M', 'N'];
+    if (k === 'ArrowUp' || k === 'ArrowLeft') { ui.focus = (ui.focus + 2) % 3; dirty = true; e.preventDefault(); }
+    else if (k === 'ArrowDown' || k === 'ArrowRight' || k === 'Tab') { ui.focus = (ui.focus + 1) % 3; dirty = true; e.preventDefault(); }
+    else if (k === 'Enter' || k === ' ') { if (now() - ui.t0 > 250) doAct(['pick', o[ui.focus]]); e.preventDefault(); }
+    else if (k >= '1' && k <= '3') doAct(['pick', o[+k - 1]]);
+    ui.keys = true; return;
+  }
+  if (k === 'Enter' || k === ' ' || k === 'ArrowRight' || k === 'ArrowDown') { go(); e.preventDefault(); }
+});
+addEventListener('resize', resize);
+addEventListener('orientationchange', () => setTimeout(resize, 60));
+
+// ---------- sound: all of it is made here, on the page clock, so the film tool can render the same events ----------
+// Three voices without words, one per person, each syllable a sung vowel in the key of the tune (D dorian):
+// Mrs Hill a clipped reed, Mama a low bowed string with a slide between notes, Nika a small whistle.
+// When Nika says a changed sentence her last note lands a semitone off the key.
+let AC = null, liveAC = null, master = null, voiceBus = null, musicBus = null, noiseBuf = null, REC = null;
+function wake() {
+  if (S.mute) return;
+  if (!AC) { try { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; wire(new A()); liveAC = AC; } catch (e) { AC = null; return; } }
+  if (AC.state === 'suspended' && AC === liveAC) { try { const p = AC.resume(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
+}
+function wire(ctx) {
+  const M = Object.assign({ gain: 2.6, voice: 1, music: 0.55, ceil: 0.75, thr: -18 }, window.__mix || {});
+  AC = ctx; master = AC.createGain(); master.gain.value = M.gain;
+  const comp = AC.createDynamicsCompressor(); comp.threshold.value = M.thr; comp.knee.value = 20; comp.ratio.value = 6; comp.attack.value = 0.004; comp.release.value = 0.18;
+  // a soft ceiling after the compressor: below two thirds of the ceiling nothing is touched, above it the peak is bent over
+  const guard = AC.createWaveShaper(), cv = new Float32Array(2049), c0 = M.ceil * 0.66;
+  for (let i = 0; i < 2049; i++) { const x = (i - 1024) / 1024 * 2, a = Math.abs(x); cv[i] = Math.sign(x) * (a <= c0 ? a : c0 + (M.ceil - c0) * Math.tanh((a - c0) / (M.ceil - c0))); }
+  guard.curve = cv; guard.oversample = '4x'; const half = AC.createGain(), twice = AC.createGain(); half.gain.value = 0.5; twice.gain.value = 1.12; // the curve covers -2..2; one decibel is given back after the ceiling (peaks then stay under 0.84)
+  master.connect(comp); comp.connect(half); half.connect(guard); guard.connect(twice); twice.connect(AC.destination);
+  voiceBus = AC.createGain(); voiceBus.gain.value = M.voice; voiceBus.connect(master); musicBus = AC.createGain(); musicBus.gain.value = M.music; musicBus.connect(master);
+  noiseBuf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate); const d = noiseBuf.getChannelData(0); let s = 12345; for (let i = 0; i < d.length; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; d[i] = s / 0x3fffffff - 1; }
+}
+// every sound is an event [name, game time in seconds, args]; live it is played at once, for the film it is kept
+// Give each exchange its own fade, including effects scheduled for a later
+// reply. Never cut the clock, backing track, or the following exchange.
+function lineEvent(name, t, args) {
+  if (REC) { (ui.recorded ||= new Set()).add(args); ev(name, t, args); return; }
+  if (S.mute || !AC || AC.state !== 'running') return;
+  const bus = name === 'syl' ? voiceBus : name === 'pizz' ? musicBus : master;
+  const gates = ui.gates ||= new Map();
+  if (!gates.has(bus)) { const gate = AC.createGain(); gate.connect(bus); gates.set(bus, gate); }
+  ev(name, t, args, gates.get(bus));
+}
+function endLineSound() {
+  if (REC && ui.recorded) REC = REC.filter(([, t, args]) => !ui.recorded.has(args) || t < now() / 1000);
+  if (!ui.gates) return;
+  for (const gate of ui.gates.values()) {
+    const t = gate.context.currentTime;
+    gate.gain.setValueAtTime(1, t); gate.gain.linearRampToValueAtTime(0, t + 0.015);
+  }
+  ui.gates.clear();
+}
+function ev(name, t, args, output) {
+  if (REC) { REC.push([name, t, args]); return; }
+  if (S.mute || !AC || AC.state !== 'running') return;
+  PLAY[name](AC.currentTime + Math.max(0, t - now() / 1000), args, output);
+}
+const DOR = [0, 2, 3, 5, 7, 9, 10], D2 = 73.416;
+const deg = d => D2 * Math.pow(2, (DOR[((d % 7) + 7) % 7] + 12 * Math.floor(d / 7)) / 12); // degree 0 = D2, 7 = D3, 14 = D4
+const FORM = { a: [800, 1250], e: [520, 1850], i: [310, 2250], o: [500, 900], u: [350, 800], y: [320, 2000] };
+const VP = { // centre note (scale degree), wave, loudness, brightness, how far a syllable may step
+  T: { c: 11, wave: 'square', vol: 0.11, lp: 2500, k: 1.1, steps: [-2, -1, -1, 0, 0, 1, 1, 2], hold: 0.78 },
+  M: { c: 9, wave: 'sawtooth', vol: 0.13, lp: 1700, k: 1.0, steps: [-3, -2, -1, -1, 1, 1, 2, 3], hold: 1.12 },
+  N: { c: 18, wave: 'triangle', vol: 0.2, lp: 3600, k: 1.35, steps: [-2, -1, -1, 0, 1, 1, 2, 2], hold: 0.85 },
+};
+const PLAY = {
+  syl(t, [who, f0, f1, dur, vow, vol, vib], output = voiceBus) {
+    const p = VP[who], o = AC.createOscillator(), gn = AC.createGain(), lp = AC.createBiquadFilter(), fm = FORM[vow] || FORM.e;
+    o.type = p.wave; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + Math.min(dur * 0.5, 0.09));
+    if (vib) { const l = AC.createOscillator(), lg = AC.createGain(); l.frequency.value = vib; lg.gain.value = f1 * 0.022; l.connect(lg); lg.connect(o.frequency); l.start(t); l.stop(t + dur + 0.05); }
+    lp.type = 'lowpass'; lp.frequency.value = p.lp;
+    for (let i = 0; i < 2; i++) { const bp = AC.createBiquadFilter(), bg = AC.createGain(); bp.type = 'bandpass'; bp.frequency.value = fm[i] * p.k; bp.Q.value = i ? 7 : 4.5; bg.gain.value = i ? 0.7 : 1.5; o.connect(bp); bp.connect(bg); bg.connect(lp); }
+    const dry = AC.createGain(); dry.gain.value = 0.12; o.connect(dry); dry.connect(lp);
+    gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(vol * 2, t + 0.014); gn.gain.exponentialRampToValueAtTime(vol * 1.3, t + dur * 0.55); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    lp.connect(gn); const pn = AC.createStereoPanner ? AC.createStereoPanner() : null; if (pn) { pn.pan.value = who === 'T' ? -0.45 : who === 'M' ? 0.45 : 0; gn.connect(pn); pn.connect(output); } else gn.connect(output); o.start(t); o.stop(t + dur + 0.03);
+  },
+  noise(t, [dur, f, q, vol, f2], output = master) {
+    const n = AC.createBufferSource(), bp = AC.createBiquadFilter(), gn = AC.createGain(); n.buffer = noiseBuf; n.loop = true; bp.type = 'bandpass'; bp.frequency.setValueAtTime(f, t); if (f2) bp.frequency.exponentialRampToValueAtTime(f2, t + dur); bp.Q.value = q;
+    gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.015, dur * 0.3)); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(bp); bp.connect(gn); gn.connect(output); n.start(t, (t * 7.3) % 0.9); n.stop(t + dur + 0.02);
+  },
+  tone(t, [f, dur, vol, type, bus], output) {
+    const o = AC.createOscillator(), gn = AC.createGain(); o.type = type || 'sine'; o.frequency.value = f;
+    gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(vol, t + 0.006); gn.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(gn); gn.connect(output || (bus ? musicBus : master)); o.start(t); o.stop(t + dur + 0.02);
+  },
+  toy(t, [f, vol, dur]) { // a toy piano: the note and a tinny partial above it
+    for (const [m, v, d] of [[1, 1, 1], [4.07, 0.22, 0.35], [2.0, 0.3, 0.6]]) { const o = AC.createOscillator(), gn = AC.createGain(); o.type = 'sine'; o.frequency.value = f * m; gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(vol * v, t + 0.004); gn.gain.exponentialRampToValueAtTime(0.0001, t + (dur || 0.9) * d); o.connect(gn); gn.connect(musicBus); o.start(t); o.stop(t + (dur || 0.9) * d + 0.02); }
+  },
+  pizz(t, [f, vol], output = musicBus) { // a plucked low string
+    const o = AC.createOscillator(), gn = AC.createGain(), lp = AC.createBiquadFilter(); o.type = 'triangle'; o.frequency.value = f; lp.type = 'lowpass'; lp.frequency.setValueAtTime(1400, t); lp.frequency.exponentialRampToValueAtTime(260, t + 0.3);
+    gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(vol, t + 0.006); gn.gain.exponentialRampToValueAtTime(0.0001, t + 0.55); o.connect(lp); lp.connect(gn); gn.connect(output); o.start(t); o.stop(t + 0.6);
+  },
+};
+function say(who, text, t, loud, lie) {
+  const p = VP[who]; if (!p) return; const vc = VOICE[who], ws = words(text), tm = timing(who, text, loud), n = ws.length; let d = p.c, prev = null;
+  ws.forEach((w, i) => {
+    const k = syl(w), vs = (w.toLowerCase().match(/[aeiouy]/g) || ['e']), caps = w.length > 1 && w === w.toUpperCase() && /[A-Z]/.test(w), stop = /[.?!]$/.test(w), q = /\?$/.test(w), bang = /!$/.test(w);
+    for (let j = 0; j < k; j++) {
+      const r = hash(w + '/' + j + who + i), lastSyl = j === k - 1;
+      d = clamp(d + p.steps[Math.floor(r * p.steps.length)], p.c - 4, p.c + 4);
+      if (stop && lastSyl) d = q ? Math.min(p.c + 4, d + 2) : bang ? p.c + 3 : (d > p.c + 1 ? 14 + (who === 'N' ? 7 : 0) : who === 'N' ? 14 : 7); // sentences come home to D; questions climb
+      let f = deg(d) * (caps || loud ? 1.06 : 1); if (lie && who === 'N' && i === n - 1 && lastSyl) f *= 1.0595; // a changed sentence ends just off the key
+      const dd = vc.per * (loud ? 1.5 : 1);
+      lineEvent('syl', t + tm.at[i] + j * dd, [who, who === 'M' && prev ? prev : f * 1.03, f, dd * p.hold, vs[Math.min(j, vs.length - 1)], p.vol * (loud ? 1.6 : 1) * (0.85 + 0.3 * hash(w + i)), who === 'M' ? 5.5 : lie && who === 'N' && i === n - 1 ? 9 : 0]);
+      if (who === 'T' && j === 0) lineEvent('noise', t + tm.at[i], [0.025, 3200, 1.2, loud ? 0.05 : 0.025]);
+      prev = f; if (stop && lastSyl) prev = null;
+    }
+  });
+}
+function sfx(name, t) {
+  if (name === 'rub') { for (let i = 0; i < 3; i++) lineEvent('noise', t + i * 0.075, [0.085, i % 2 ? 1500 : 2300, 0.7, 0.085, i % 2 ? 2300 : 1500]); }
+  if (name === 'write') { for (let i = 0; i < 5; i++) lineEvent('noise', t + i * 0.05, [0.04, 4300 + 350 * ((i * 3) % 4), 2.5, 0.06]); }
+  if (name === 'pass') { lineEvent('noise', t, [0.3, 700, 0.9, 0.06, 2600]); }
+  if (name === 'tap') lineEvent('noise', t, [0.03, 1100, 1.5, 0.05]);
+  if (name === 'knock') { for (const d of [0, 0.19, 0.38]) { lineEvent('tone', t + d, [118, 0.11, 0.3, 'sine']); lineEvent('noise', t + d, [0.05, 420, 1.2, 0.16]); } }
+  if (name === 'bell') { for (let i = 0; i < 16; i++) { lineEvent('tone', t + i * 0.055, [1568, 0.1, 0.05, 'square']); lineEvent('tone', t + i * 0.055 + 0.027, [2093, 0.07, 0.035, 'square']); } }
+  if (name === 'clink') { lineEvent('tone', t, [2637, 0.25, 0.07, 'sine']); lineEvent('tone', t + 0.01, [3520, 0.12, 0.04, 'sine']); }
+  if (name === 'paper') { lineEvent('noise', t, [0.12, 3000, 0.6, 0.05, 1500]); lineEvent('noise', t + 0.1, [0.09, 2000, 0.6, 0.04, 3200]); }
+  if (name === 'sting') { lineEvent('pizz', t, [deg(7), 0.4]); lineEvent('pizz', t + 0.22, [deg(7) * 1.0595, 0.4]); }
+}
+// ---------- the tune: a small clock-and-toy-piano round in D dorian, four bars; it listens to the story ----------
+const MUS = { on: false, next: 0, step: 0, endAt: null }, STEP = 60 / 88 / 2;
+const BASS = [7, 7, 10, 11], TUNE = [[18, , 16, , 14, , , ], [, , 15, 16, , 14, , ], [17, , 19, , 21, , , ], [20, , 18, , , , , ]], LULL = [[18, , , 16, , , 14, ], [15, , , 16, , , , ], [17, , , 16, , , 14, ], [14, , , , , , , ]];
+function music(tms) {
+  if (!REC && (S.mute || !AC || AC.state !== 'running')) { MUS.on = false; return; }
+  const t = tms / 1000; if (!MUS.on || MUS.next < t - 1) { MUS.on = true; MUS.next = t + 0.25; }
+  while (MUS.next < t + 0.3) { beat(MUS.step++, MUS.next); MUS.next += STEP * (scene === 'class' ? 1 : 1.45); }
+}
+function beat(n, t) {
+  const s8 = n % 8, bar = Math.floor(n / 8) % 4, round = Math.floor(n / 32), sus = Math.max(st.sus.T, st.sus.M), tense = sus >= 3 || !!st.ch, over = V.kind === 'end';
+  if (scene === 'corridor') { if (s8 % 4 === 0) ev('noise', t, [0.03, s8 ? 1500 : 2100, 6, 0.1]); if (s8 === 2 && !over) { for (let i = 0; i < 4; i++) ev('tone', t + i * 0.13, [deg(11 - (i * 3 + bar) % 4) , 0.12, 0.02, 'sine', 1]); } if (s8 === 6 && !over) for (let i = 0; i < 3; i++) ev('tone', t + i * 0.16, [deg(8 + (i * 2 + bar) % 3), 0.15, 0.022, 'sine', 1]); return; }
+  if (scene !== 'class') { const nt = LULL[bar][s8]; if (nt != null && !(over && round % 2)) ev('toy', t, [deg(nt + 7), 0.11, 1.6]); if (s8 === 0) ev('pizz', t, [deg(BASS[bar] - 7), 0.2]); return; }
+  // the wall clock: tick, tock; louder and twice as often when somebody doubts
+  if (s8 % 2 === 0 || tense) ev('noise', t, [0.025, s8 % 4 === 0 ? 2100 : 1500, 6, (s8 % 2 ? 0.035 : 0.06) + sus * 0.012]);
+  if (over) { if (s8 === 0 && bar % 2 === 0) ev('pizz', t, [deg(7), 0.18]); const nt = TUNE[bar][s8]; if (nt != null && round % 2 === 0) ev('toy', t, [deg(nt), 0.07, 1.2]); return; }
+  if (s8 === 0) ev('pizz', t, [deg(BASS[bar]), 0.3]); if (s8 === 5) ev('pizz', t, [deg(BASS[bar] + 4), 0.16]);
+  if (tense) { if (s8 === 3 || s8 === 7) ev('pizz', t, [deg(7) * 1.0595, 0.2]); return; }
+  // the toy piano plays its phrase, then leaves four bars to the voices
+  const nt = TUNE[bar][s8]; if (nt != null && round % 2 === 0) ev('toy', t, [deg(nt), 0.1]);
+  if (round % 2 === 1 && s8 === 4 && bar % 2 === 0) ev('toy', t, [deg(BASS[bar] + 14), 0.05]);
+}
+
+// ---------- faces: what each feeling does to brows, eyes and mouth ----------
+// brow: + is a frown (inner end down), - is worry (inner end up); eye: 1 open; mouth: + smile, - down; open: 0..1
+const EX = {
+  neutral: { brow: 0, bh: 0, eye: 1, mouth: 0.05, open: 0 },
+  smile: { brow: -0.05, bh: 0.15, eye: 0.9, mouth: 0.7, open: 0.05 },
+  proud: { brow: -0.1, bh: 0.35, eye: 0.55, mouth: 1, open: 0.3, blush: 0.6, chin: 1 },
+  laugh: { brow: -0.2, bh: 0.5, eye: 0.12, mouth: 1, open: 0.95, chin: 1 },
+  shock: { brow: -0.3, bh: 1, eye: 1.45, mouth: -0.05, open: 0.75, mw: 0.5 },
+  hurt: { brow: -0.75, bh: 0.25, eye: 0.85, mouth: -0.55, open: 0, down: 0.6 },
+  sad: { brow: -0.9, bh: 0.1, eye: 0.65, mouth: -0.7, open: 0, down: 1 },
+  closed: { brow: 0.3, bh: -0.25, eye: 0.6, mouth: -0.2, open: 0, mw: 0.7, chin: 0.6 },
+  angry: { brow: 1, bh: -0.45, eye: 0.9, mouth: -0.7, open: 0.25 },
+  stern: { brow: 0.6, bh: -0.25, eye: 0.8, mouth: -0.35, open: 0 },
+  puzzled: { brow: 0.1, bh: 0.2, eye: 1, mouth: -0.15, open: 0.1, tilt: 0.14, odd: 1, mw: 0.7 },
+  squint: { brow: 0.5, bh: -0.35, eye: 0.38, mouth: -0.25, open: 0, odd: 0.6, tilt: -0.06 },
+  soft: { brow: -0.45, bh: 0.2, eye: 0.8, mouth: 0.35, open: 0 },
+  blush: { brow: -0.6, bh: 0.7, eye: 1.25, mouth: -0.2, open: 0.4, blush: 1, mw: 0.6 },
+  fear: { brow: -1, bh: 0.7, eye: 1.4, mouth: -0.5, open: 0.35, mw: 0.8 },
+  awk: { brow: -0.3, bh: 0.4, eye: 1, mouth: 0.45, open: 0.15, mw: 1.25, sweat: 0.6, odd: 0.3 },
+  wince: { brow: -0.6, bh: 0.1, eye: 0.45, mouth: -0.45, open: 0.2, mw: 1.15 },
+  sweat: { brow: -0.4, bh: 0.5, eye: 1.1, mouth: 0.55, open: 0.1, sweat: 1, away: 1 },
+  small: { brow: -0.7, bh: 0, eye: 0.8, mouth: -0.35, open: 0, down: 1 },
+  brave: { brow: 0.3, bh: 0.15, eye: 1.15, mouth: 0.1, open: 0, chin: 1 },
+  sleepy: { brow: -0.2, bh: -0.1, eye: 0.3, mouth: 0, open: 0, down: 0.5 },
+};
+const KEYS = ['brow', 'bh', 'eye', 'mouth', 'open', 'blush', 'chin', 'down', 'mw', 'tilt', 'odd', 'sweat', 'away'];
+const DEF = { brow: 0, bh: 0, eye: 1, mouth: 0, open: 0, blush: 0, chin: 0, down: 0, mw: 1, tilt: 0, odd: 0, sweat: 0, away: 0 };
+function target(w) { return Object.assign({}, DEF, EX[mood[w]] || EX.neutral); }
+function stepFaces(dt) { for (const w of ['T', 'M', 'N']) { const tg = target(w); if (!face[w]) face[w] = { ...tg, gx: 0, gy: 0, y: 0 }; const f = face[w], k = 1 - Math.exp(-dt / 90); for (const q of KEYS) { const d = tg[q] - f[q]; if (Math.abs(d) > 0.002) { f[q] += d * k; dirty = true; } } } }
+// where each of them looks: -1 left .. 1 right, -1 up .. 1 down
+function gaze(w) {
+  const lk = dir.look[w], want = typeof lk === 'function' ? lk() : lk; let at = 'N';
+  if (want) at = want; // this screen says where she looks: at the clock, the coat, the door, her own hands
+  else if (w === 'N') at = V.kind === 'react' ? (V.who === 'N' ? V.to : V.who) : V.kind === 'pass' ? (V.from === 'N' || V.from === 'L' ? 'M' : V.from) : V.kind === 'line' ? (V.who === 'N' ? V.to : V.who) : 'T';
+  else if (V.kind === 'pass') at = V.from === w ? 'N' : V.own ? 'N' : V.from === 'L' ? 'N' : V.from;
+  else if (V.kind === 'react') at = now() - ui.t0 < ui.delay ? 'N' : V.who === w ? 'N' : (w === V.from ? V.to : 'N');
+  else if (V.kind === 'line') at = V.who === w ? (V.to === 'N' || V.to === 'both' ? 'N' : V.to) : V.who;
+  if (at === 'both' || at === 'none' || at === w) at = 'N';
+  const a = POS[w] || L.who[w], b = Array.isArray(at) ? { x: at[0], y: at[1] } : (POS[at] || L.who[at] || L.who.N), dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
+  return [dx / d, dy / d];
+}
+// ---------- hands, eyes and things: what is told is seen ----------
+// The story file says what is said and which feeling a face has. This part of the page says what hands and eyes do
+// with it, by the place in the story: the jar is given and pushed back by hands, the two women shake hands over
+// Nika's head, Mama looks at the clock and at the coat. Nothing here changes a word or a choice.
+const AT = {}; SCRIPT.forEach((x, i) => { if (x.t === 'pass' || x.t === 'pick') AT[x.id] = i; if (x.t === 'label') AT['#' + x.id] = i; });
+const PLACE = { jar: AT.gift - 1, desk: AT.table - 1, judit: AT.name + 1, oh: AT.notes + 1, paper: AT.hand - 1, knock: AT.write - 1, stop: AT['#isay'] + 1,
+  leaflet: AT.iwant + 1, come: AT.iwant + 3, jam: AT.iwant + 4, take: AT.iwant + 5, monday: AT.iwant + 6, pounds: AT.iwant + 7,
+  bellL: AT['#lovely'] + 1, signed: AT.post + 1, bellW: AT['#word'] + 1, saysW: AT['#word'] + 3, sleep: AT['#word'] + 5, phone: AT['#corridor'] + 3 };
+const NOTES_UP = [1.05, 1.42]; // Mrs Hill's hand when she lifts the notes out of the folder
+const POS = {}, Q = {}; // POS: where each of them is in this scene; Q: where she is drawn in this frame (Mama may stand up)
+const prop = {}; // the things: who holds them or where they lie
+function resetProps() { Object.assign(prop, { jar: { st: 'bag', x: 0, y: 0, by: null, hand: 'l', where: 'd1', keep: false, offer: false }, paper: 'folder', leaflet: 'none', leafHand: 'l', pen: 'T', phone: 0, door: 0, doorA: 0, sign: null, tries: null }); }
+resetProps();
+let dir = { pose: { T: {}, M: {}, N: {} }, look: {}, front: {} }, cues = [];
+const cam = { x: 0, y: 0, z: 1, name: 'wide', snap: true, t0: -1e9, from: null };
+// something that happens a little later on this screen (ms after the speaker starts, or after now if she already has)
+// soft: a tidying-up that nobody has to wait for
+function after(ms, f, soft) { const at = Math.max(now(), ui.t0 + ui.delay) + ms; cues.push({ at, f }); if (!soft) ui.busy = Math.max(ui.busy, at); }
+function runCues(all) { for (let n = 0; n < 200 && cues.length; n++) { cues.sort((a, b) => a.at - b.at); if (!all && cues[0].at > now()) break; const q = cues.shift(); q.f(); dirty = true; } }
+function fly(to, dur, voice) { if (to === 'T' || to === 'M') ui.flies.push({ to, t0: Math.max(now(), ui.t0), dur, voice: !!voice }); }
+const flying = tms => ui.flies.some(f => tms - f.t0 < f.dur);
+
+// named places on the stage (screen coordinates before the picture moves nearer)
+function pts() {
+  const T = L.who.T, N = L.who.N, M = Q.M || L.who.M, r = T.r, dy = T.y + r * 1.92, dx1 = Math.min(T.x + r * 2.6, N.x - N.r * 1.35), by = M.y + r * 2.08, up = r * 0.2;
+  return { r, dy, dx1, by, d0: [dx1 - r * 0.24, dy], d1: [dx1 - r * 0.52, dy], d2: [dx1 - r * 0.95, dy], d3: [Math.max(T.x + r * 0.5, dx1 - r * 1.6), dy],
+    bag: [M.x - r * 0.1, by - r * 0.26], H: [lerp(N.x, M.x, 0.46), N.y + N.r * 0.95 - up], C: [N.x, N.y + N.r * 1.5 - up],
+    over: [N.x, N.y - N.r * 1.78], leaf: [N.x - N.r * 0.35, N.y - N.r * 1.62], offer: [N.x + N.r * 0.4, N.y - N.r * 1.72], pen: [T.x - r * 0.95, dy - r * 0.33], fold: [T.x - r * 0.75, dy] };
+}
+const jarHand = name => () => { const P = pts(), p = P[name]; return [p[0], p[1] - P.r * 0.2]; };
+// the jar goes into a hand: that hand is put exactly where the jar is, so the jar never jumps, however few pictures a slow device draws
+function jarTo(w, h) { const j = prop.jar, P = pts(), from = j.st === 'held' ? handAt(j.by, j.hand) : j.st === 'desk' ? [P[j.where][0], P[j.where][1] - P.r * 0.2] : P.bag, q = Q[w], p = pose[w];
+  j.st = 'held'; j.by = w; j.hand = h; if (from && q && p) { p[h][0] = (from[0] - q.x) / q.r; p[h][1] = (from[1] - q.y) / q.r; } }
+function jarOut(direct) { // Mama takes the jar out of her bag. The first time it goes through Nika's hands to the desk; at the end she holds it out to Mrs Hill herself, over Nika's head.
+  const j = prop.jar; if (j.st !== 'bag') return; j.trip = true; dir.front.M = true; dir.pose.M.l = { f: () => pts().bag };
+  after(420, () => { jarTo('M', 'l'); j.offer = !!direct; if (direct) delete dir.pose.M.l; else dir.pose.M.l = { f: () => pts().H }; });
+  if (direct) { after(1000, () => { j.trip = false; }); return; }
+  after(1100, () => { dir.pose.N.r = { f: () => pts().H }; });
+  after(1600, () => { jarTo('N', 'r'); delete dir.pose.M.l; dir.pose.N.r = { f: () => pts().C }; });
+  after(2050, () => { dir.pose.N.l = { f: () => pts().C }; dir.front.M = false; });
+  after(2450, () => { jarTo('N', 'l'); delete dir.pose.N.r; dir.pose.N.l = { f: jarHand('d1') }; });
+  after(3050, () => { j.st = 'desk'; j.where = 'd1'; delete dir.pose.N.l; j.trip = false; });
+}
+function jarBack() { // Mrs Hill pushes it back, Nika hands it over, Mama puts it away
+  const j = prop.jar; if (j.st !== 'desk') return; j.trip = true; j.keep = false; dir.front.T = true; dir.pose.T.r = { f: jarHand(j.where) };
+  after(450, () => { jarTo('T', 'r'); dir.pose.T.r = { f: jarHand('d0') }; });
+  after(950, () => { dir.pose.N.l = { f: jarHand('d0') }; });
+  after(1400, () => { jarTo('N', 'l'); delete dir.pose.T.r; dir.front.T = false; dir.pose.N.l = { f: () => pts().C }; });
+  after(1850, () => { dir.pose.N.r = { f: () => pts().C }; });
+  after(2200, () => { jarTo('N', 'r'); delete dir.pose.N.l; dir.pose.N.r = { f: () => pts().H }; dir.front.M = true; dir.pose.M.l = { f: () => pts().H }; });
+  after(2750, () => { jarTo('M', 'l'); delete dir.pose.N.r; dir.pose.M.l = { f: () => pts().bag }; });
+  after(3250, () => { j.st = 'bag'; delete dir.pose.M.l; j.trip = false; });
+  after(3600, () => { dir.front.M = false; }, true);
+}
+function jarPush() { // Nika pushes it nearer to Mrs Hill
+  const j = prop.jar; if (j.st !== 'desk') return; j.trip = true; dir.pose.N.l = { f: jarHand(j.where) };
+  after(450, () => { jarTo('N', 'l'); dir.pose.N.l = { f: jarHand('d2') }; });
+  after(1000, () => { j.st = 'desk'; j.where = 'd2'; delete dir.pose.N.l; j.trip = false; });
+}
+function jarTake() { // Mrs Hill takes it: out of Mama's hand, or from where it stands, and keeps her hand on it
+  const j = prop.jar, give = j.st === 'held' && j.by === 'M'; if (!give && j.st !== 'desk') return; j.trip = true; dir.front.T = true;
+  dir.pose.T.r = give ? { f: () => { const h = handAt('M', 'l') || pts().offer; return [h[0], h[1]]; }, over: 1 } : { f: jarHand(j.where) };
+  after(give ? 560 : 450, () => { jarTo('T', 'r'); j.offer = false; dir.pose.T.r = { f: jarHand('d3') }; });
+  after(give ? 1250 : 1000, () => { j.st = 'desk'; j.where = 'd3'; j.keep = true; delete dir.pose.T.r; dir.front.T = false; j.trip = false; });
+}
+function setGest(k, v) { const was = gest[k]; gest[k] = v; if (scene !== 'class') return;
+  if (k === 'jar' && v !== was) { if (v === 'desk') jarOut(st.pc === PLACE.jam && !st.ch); else if (v === 'bag') jarBack(); else if (v === 'push') { if (st.pc === PLACE.take && !st.ch) jarTake(); else jarPush(); } }
+  if (k === 'paper') { if (v) prop.paper = 'T'; else if (prop.paper === 'T') { dir.pose.T.r = { f: () => { const P = pts(); return [P.fold[0] + P.r * 0.3, P.fold[1] - P.r * 0.3]; } }; after(420, () => { prop.paper = 'desk'; delete dir.pose.T.r; }); } } // back on the folder
+  if (k === 'leaflet') { if (v === 1) prop.leaflet = 'T'; if (v === 2 && prop.leaflet === 'T') { dir.front.M = true; dir.pose.M.l = { f: () => { const P = pts(); return [P.leaf[0] + P.r * 0.37, P.leaf[1] + P.r * 0.04]; }, over: 1 }; after(560, () => { prop.leaflet = 'M'; prop.leafHand = 'l'; delete dir.pose.M.l; }); after(1300, () => { dir.front.M = false; }, true); } }
+  if (k === 'pen' && !v && prop.pen === 'T') { dir.pose.T.l = { f: () => { const P = pts(); return [P.pen[0] + P.r * 0.1, P.pen[1] - P.r * 0.14]; } }; after(420, () => { prop.pen = 'desk'; delete dir.pose.T.l; }); } // she puts her pen down
+  if (k === 'phone') prop.phone = v;
+}
+// what this screen adds to the usual hands and eyes
+function direct() {
+  if (st.ch) return; const pc = st.pc, k = V.kind, id = SCRIPT[pc] && SCRIPT[pc].id, R = L.room;
+  const doorPt = [R.glass.x + R.glass.w / 2, R.glass.y + R.glass.h * 0.5], clockPt = [R.clock.x, R.clock.y], coatPt = [R.coat.x, R.coat.y + R.coat.h * 0.3], notesUp = NOTES_UP;
+  if (scene === 'class' && k === 'line') {
+    if (V.loud) { const at = ui.tm.at, dur = ui.tm.dur; dir.pose.T.r = { f: () => { const el = (now() - ui.t0 - ui.delay) / 1000, P = pts(); let d = 9; for (const a of at) d = Math.min(d, Math.abs(el - a - 0.06)); const up = el < 0 || el > dur + 0.25 ? 0 : clamp(d / 0.17, 0, 1); return [L.who.T.x + P.r * 0.66, P.dy + P.r * 0.08 - up * P.r * 0.5]; } }; } // loud and slow: her hand comes down on the desk with every word
+    if (pc === PLACE.desk) after(ui.tm.dur * 1000 + 200, () => { fly('M', 520); after(520, () => { mood.M = 'neutral'; dir.pose.M.r = [0.9, 0.55]; dir.look.M = 'T'; }); }); // passed on straight; Mama is about to answer
+    if (pc === PLACE.judit) { const p = () => { const o = pts().over, e = now() - ui.t0; return [o[0], o[1] + (e > 500 && e < 2600 ? Math.sin(e / 110) * L.who.T.r * 0.05 : 0)]; }; dir.pose.T.r = { f: p, over: 1 }; dir.pose.M.l = { f: p, over: 1 }; dir.front.T = dir.front.M = true; dir.look.N = () => pts().over; }
+    if (pc === PLACE.oh) { dir.pose.M.l = [-0.46, 1.58]; dir.pose.M.r = [0.46, 1.58]; dir.look.M = () => [L.who.M.x, L.who.M.y + L.who.M.r * 4]; }
+    if (pc === PLACE.knock) { prop.door = Math.max(prop.door, 1); for (const w of ['T', 'M', 'N']) dir.look[w] = doorPt; dir.pose.T.l = [-1.2, 0.75]; }
+    if (pc === PLACE.stop) { dir.pose.N.l = [-1.25, 0.72]; dir.pose.N.r = [1.25, 0.72]; after(1900, () => { delete dir.pose.N.l; delete dir.pose.N.r; }, true); }
+    if (pc === PLACE.monday) { dir.pose.T.l = [-0.72, 1.72]; dir.look.T = () => pts().fold; after(1500, () => { delete dir.look.T; }, true); } // her hand on the folder with the notes
+    if (pc === PLACE.pounds) { dir.pose.M.l = { f: () => [L.who.N.x + L.who.N.r * 2.1, L.who.N.y + L.who.N.r * 0.85] }; dir.front.M = true; }
+    if (pc === PLACE.bellL || pc === PLACE.bellW) { prop.door = 2; after(ui.tm.dur * 1000 + 300, () => { dir.look.T = doorPt; }, true); }
+    if (pc === PLACE.saysW) after(ui.tm.dur * 1000 + 100, () => fly('T', 650));
+  }
+  if (scene === 'class' && k === 'pass') {
+    if (id === 'lunch') dir.pose.M.r = [0.86, -0.28]; // the list is in her head
+    if (id === 'notes') dir.pose.T.r = notesUp;
+    if (id === 'waits') dir.look.M = () => { const e = (now() - ui.t0 - ui.delay) % 9500; return e < 500 ? null : e < 2400 ? clockPt : e < 4800 ? coatPt : null; };
+  }
+  if (scene === 'class' && k === 'react') {
+    if (id === 'notes') dir.pose.T.r = notesUp;
+    if (id === 'waits' && !V.lie) after(0, () => { dir.look.T = clockPt; after(1600, () => { delete dir.look.T; }, true); }, true);
+    if (id === 'writethat' && !V.lie) { // she writes exactly that; if her pen lies on the desk she takes it up first
+      const wr = () => { prop.pen = 'T'; dir.pose.T.l = { f: () => { const P = pts(); return [P.fold[0] + P.r * 0.3 + Math.sin(now() / 90) * P.r * 0.08, P.dy - P.r * 0.36 + Math.cos(now() / 70) * P.r * 0.025]; } }; };
+      if (prop.pen === 'T') after(200, wr, true); else { after(100, () => { dir.pose.T.l = { f: () => { const P = pts(); return [P.pen[0] + P.r * 0.1, P.pen[1] - P.r * 0.14]; } }; }, true); after(520, wr, true); }
+    }
+  }
+  if (scene === 'class' && k === 'pick') dir.look.N = () => (Math.floor((now() - ui.t0) / 1500) % 2 ? 'T' : 'M');
+  if (scene === 'kitchen' && k === 'line' && pc === PLACE.signed) prop.sign = Math.max(now(), ui.t0 + ui.delay) + 350;
+  if (scene === 'kitchen2' && k === 'line' && pc === PLACE.sleep) prop.tries = Math.max(now(), ui.t0 + ui.delay) + 700;
+}
+// which part of the classroom the picture shows on this screen. Nearer only where one person or two carry the moment;
+// every answer of a face is seen in the whole room.
+function camFor() {
+  if (scene !== 'class' || V.kind === 'end' || st.ch || V.demo) return 'wide'; const pc = st.pc;
+  if (V.kind === 'pick') return 'nika';
+  if (V.kind === 'line') return pc === PLACE.oh ? 'mama' : pc === PLACE.paper ? 'left' : pc === PLACE.stop ? 'nika' : 'wide';
+  if (V.kind === 'pass') { if (V.own) return 'nika'; if (pc >= AT.physics && pc < AT.write) return V.id === 'waits' || V.id === 'job' ? 'wide' : V.from === 'M' ? 'right' : 'left'; }
+  return 'wide';
+}
+// left: Mrs Hill and Nika; right: Nika and Mama; mama: Mama and her hands; nika: a small step towards all three
+function camSpec(name) {
+  const s = L.stage, T = L.who.T, M = L.who.M, N = L.who.N, r = T.r; let z = 1, side = 0, top = s.y;
+  if (name === 'left') { top = T.y - r * 1.26; z = Math.min(s.w / (M.x - r * 1.62 - s.x), s.h / (N.y + N.r * 1.04 - top)); side = -1; } // Mama out of the picture, Mrs Hill's hair and Nika's chin in it
+  if (name === 'right' || name === 'mama') { // Mrs Hill out of the picture; Mama's bun whole and clear of the sound button, Nika's chin in the picture
+    z = clamp(s.w / (s.x + s.w - T.x - r * 1.48), 1, 1.6); side = 1; const clear = L.mute.y + L.mute.h - s.y + 3 + r * 0.1;
+    for (let i = 0; i < 3; i++) { top = Math.max(s.y, M.y - r * 1.32 - clear / z); z = Math.min(z, s.h / (N.y + N.r * 1.1 - top)); } }
+  if (name === 'nika') { z = 1.08; top = s.y + s.h * 0.08; }
+  z = clamp(z, 1, 1.6); const vw = s.w / z, vh = s.h / z, cx = side < 0 ? s.x + vw / 2 : side > 0 ? s.x + s.w - vw / 2 : name === 'nika' ? N.x : s.x + s.w / 2;
+  return { x: clamp(cx, s.x + vw / 2, s.x + s.w - vw / 2), y: clamp(top + vh / 2, s.y + vh / 2, s.y + s.h - vh / 2), z };
+}
+// where a point of the stage is on the screen now
+const scr = (x, y) => { const s = L.stage; return cam.z === 1 ? [x, y] : [s.x + s.w / 2 + (x - cam.x) * cam.z, s.y + s.h / 2 + (y - cam.y) * cam.z]; };
+
+// hands: where each of them holds them now. A place is given in head radii from the middle of her face, or as
+// { f } for a place on the stage that may move. null = not shown.
+function handsOf(w) {
+  const m = mood[w];
+  if (w === 'T') {
+    if (scene !== 'class') return null;
+    const h = { l: [-0.34, 2.0], r: [0.3, 2.03] }; // her red pen is in her left hand
+    if (m === 'blush') h.r = [0.22, 0.86]; else if (m === 'awk') { h.l = [-1.2, 1.5]; h.r = [1.2, 1.5]; } else if (m === 'laugh') h.r = [0.5, 1.35];
+    if (prop.jar.keep && prop.jar.st === 'desk') h.r = { f: () => { const P = pts(), p = P[prop.jar.where]; return [p[0] - P.r * 0.08, p[1] - P.r * 0.14]; } };
+    if (prop.paper === 'T') h.r = [1.45, 1.25];
+    if (prop.leaflet === 'T') h.r = { f: () => pts().leaf, over: 1 };
+    if (prop.phone) h.r = [0.98, 0.2];
+    return h;
+  }
+  if (w === 'M') {
+    if (scene === 'kitchen2') return { l: { f: () => kit().penAt }, r: [0.5, 2.05] };
+    if (scene !== 'class') return { l: [-0.4, 2.1], r: [0.4, 2.1] };
+    const N = POS.N, M = POS.M; let h;
+    if (gest.pat) h = { l: [(N.x + N.r * 0.3 - M.x) / M.r, (N.y - N.r * 1.0 - M.y) / M.r + Math.sin(now() / 220) * 0.06], r: [0.3, 2.3] };
+    else if (m === 'proud' || m === 'soft') h = { l: [-0.3, 2.3], r: [0.12, 1.5] };
+    else if (m === 'angry' || m === 'closed' || m === 'stern') h = { l: [0.42, 1.9], r: [-0.42, 1.95] };
+    else if (m === 'fear') h = { l: [-0.15, 1.75], r: [0.2, 1.8] };
+    else if (m === 'shock') h = { l: [-0.3, 2.3], r: [0.2, 0.95] };
+    else h = gest.stand ? { l: [-0.3, 2.16], r: [0.3, 2.18] } : { l: [-0.3, 2.3], r: [0.3, 2.3] };
+    if (prop.leaflet === 'M') { if (prop.leafHand === 'r') h.r = [0.14, 2.02]; else h.l = [-1.0, 1.35]; } // she has taken the leaflet; afterwards she holds it to her
+    if (prop.jar.offer) h.l = { f: () => pts().offer, over: 1 }; // she holds the jar out, over Nika's head
+    return h;
+  }
+  if (scene === 'corridor') return { l: [-0.32, 2.0], r: [0.3, 2.04] }; // in her lap
+  if (scene === 'kitchen') { const K = kit(); return { l: { f: () => K.holdL }, r: { f: () => K.pencilAt } }; }
+  if (scene === 'kitchen2') { const K = kit(); return { l: { f: () => [POS.N.x - POS.N.r * 0.5, K.ty + POS.N.r * 0.3] }, r: { f: () => K.pointAt } }; }
+  if (V.kind === 'pass' || V.kind === 'pick') { const y = cam.name === 'left' || cam.name === 'right' ? 1.25 : 1.6; return { l: [-0.5, y], r: [0.5, y] }; } // the slip with her sentence; held higher when the picture is near
+  if (mood.N === 'brave') return { l: [-0.75, 1.9], r: [0.75, 1.9] };
+  return { l: [-0.77, 1.74], r: [0.77, 1.74] }; // on the straps of her school bag
+}
+const frontOf = w => !!dir.front[w] || (w === 'T' && (prop.leaflet === 'T' || (prop.jar.keep && prop.jar.st === 'desk'))) || (w === 'M' && scene === 'class' && ((gest.pat && !L.land) || gest.stand || prop.jar.offer));
+// whose mouth moves now
+function talks(w, tms) { const el = (tms - ui.t0 - ui.delay) / 1000; if (el < 0) return false; if (V.kind === 'pick') return (w === 'T' && el < ui.tm.dur) || (w === 'M' && el > 0.3 && el < 0.3 + ui.tm2.dur); if (V.kind === 'react' && V.text2 && el >= ui.at2) return w === V.who2 && el < ui.at2 + ui.tm2.dur; return ui.who === w && ui.tm && el < ui.tm.dur; }
+const spec = (w, sp) => { if (Array.isArray(sp)) return sp; const q = Q[w] || POS[w], p = sp.f(); return [(p[0] - q.x) / q.r, (p[1] - q.y) / q.r]; };
+// hands move by the clock, not by the number of pictures drawn, so that a slow device sees the same gesture
+function stepHands(w, tms) {
+  const base = handsOf(w); if (!base) { pose[w] = null; return null; }
+  const d = dir.pose[w] || {}, sl = d.l || base.l, sr = d.r || base.r, tl = spec(w, sl), tr = spec(w, sr);
+  let p = pose[w]; if (!p) p = pose[w] = { l: tl.slice(), r: tr.slice(), t: tms };
+  const k = cam.snap || ui.snap ? 1 : 1 - Math.exp(-Math.min(250, tms - p.t) / 125); p.t = tms; p.overL = !!sl.over; p.overR = !!sr.over;
+  for (const [h, t2] of [['l', tl], ['r', tr]]) for (const i of [0, 1]) { const dd = t2[i] - p[h][i]; if (Math.abs(dd) > 0.004) { p[h][i] += dd * k; dirty = true; } else p[h][i] = t2[i]; }
+  return p;
+}
+const handAt = (w, h) => { const q = Q[w], p = pose[w]; return q && p ? [q.x + p[h][0] * q.r, q.y + p[h][1] * q.r] : null; };
+function drawBody(w, tms, o = {}) {
+  const f = face[w]; if (!f) return null; const p = POS[w], [tx, ty] = gaze(w); if (Math.abs(tx - f.gx) + Math.abs(ty - f.gy) > 0.03) dirty = true; f.gx += (tx - f.gx) * 0.2; f.gy += (ty - f.gy) * 0.2;
+  const speaking = talks(w, tms) || (w === 'N' && ui.flies.some(fl => fl.voice && tms - fl.t0 < fl.dur - 250));
+  const q = Q[w] = { x: p.x + (speaking ? (w === 'T' ? 1 : w === 'M' ? -1 : 0) * p.r * 0.05 : 0), y: p.y + (w === 'M' && gest.stand && scene === 'class' ? -p.r * 0.4 : 0), r: p.r };
+  person(g, w, q, f, tms, { speaking, shake: w === 'M' && gest.shake ? Math.sin(tms / 130) * 0.1 : 0, mood: mood[w], inner: w !== 'N', quiet: scene === 'class' && ((cam.name === 'left' && w === 'M') || ((cam.name === 'right' || cam.name === 'mama') && w === 'T')) }); // the two women carry their marks on the side that faces the room, clear of the door, the coat and the edge
+  stepHands(w, tms); return q;
+}
+// both arms of one of them. An arm that reaches over Nika's head rises in a bow; at a table the arms come up from behind its edge.
+function drawArms(w, tms, o = {}) {
+  const hd = pose[w], q = Q[w]; if (!hd || !q) return; const k = LOOKS[w], sh = w === 'N' ? 1.0 : 1.3, sd = (w === 'T' ? 1000 : w === 'M' ? 2000 : 3000) + 180, y0 = o.top == null ? 1.6 : Math.min(1.6, (o.top - q.y) / q.r);
+  const via = (x0, x1, y1, over) => { if (!over || w === 'N' || scene !== 'class') return null; const N = Q.N || POS.N, top = (N.y - N.r * 1.15 - q.y) / q.r; return [(x0 + x1) / 2, Math.min((1.6 + y1) / 2 - 0.3 - Math.abs(x1 - x0) * 0.04, top + 0.1)]; };
+  heldBehind(w, tms);
+  g.save(); g.translate(q.x, q.y); g.scale(q.r, q.r);
+  armTo(g, -sh * 0.9, y0, hd.l[0], hd.l[1], k.coat, k.skin, sd, { bend: -0.25, via: via(-sh * 0.9, hd.l[0], hd.l[1], hd.overL) });
+  armTo(g, sh * 0.9, y0, hd.r[0], hd.r[1], k.coat, k.skin, sd + 10, { bend: 0.25, via: via(sh * 0.9, hd.r[0], hd.r[1], hd.overR) });
+  g.restore();
+}
+// the things a hand holds, drawn just before the arm so that the hand lies on them
+function heldBehind(w, tms) {
+  const r = L.who.T.r, lw = Math.max(1.4, L.stage.h * 0.0075), j = prop.jar;
+  if (scene === 'class') {
+    if (j.st === 'held' && j.by === w) drawJar(tms);
+    if (w === 'T') {
+      const hr = handAt('T', 'r'), hl = handAt('T', 'l');
+      if (prop.paper === 'T' && hr) sheet(g, hr[0] + r * 0.25, hr[1] - r * 0.3, r * 0.95, r * 0.7, -0.12, 590, { sign: INK.g, lines: 3 });
+      if (prop.leaflet === 'T' && hr) sheet(g, hr[0] + r * 0.22, hr[1] - r * 0.36, r * 1.2, r * 0.8, 0.08, 600, { col: '#fbe9a0', word: 'TUESDAYS', lines: 3 });
+      if (prop.phone && hr) { const ph = [[hr[0] - r * 0.17, hr[1] - r * 0.5], [hr[0] + r * 0.07, hr[1] - r * 0.47], [hr[0] + r * 0.1, hr[1] + r * 0.2], [hr[0] - r * 0.14, hr[1] + r * 0.22]]; g.fillStyle = INK.g; trace(g, ph, true); g.fill(); pen(g, ph, INK.g, lw, 611, { sharp: true, close: true }); }
+      if (notesHeld() && hr) for (let i = 0; i < 3; i++) sheet(g, hr[0] + (i - 1) * r * 0.2, hr[1] - r * 0.2 - i * r * 0.03, r * 0.42, r * 0.26, (i - 1) * 0.16, 572 + i * 20, { lines: 1, sign: i === 1 ? C.pencil : null }); // the notes, fanned out in her hand
+      if (prop.pen === 'T' && hl) penStick(hl[0] + r * 0.02, hl[1] + r * 0.2, hl[0] - r * 0.12, hl[1] - r * 0.46, INK.red, lw);
+    }
+    if (w === 'M' && prop.leaflet === 'M') { const rt = prop.leafHand === 'r', h = handAt('M', rt ? 'r' : 'l'); if (h) sheet(g, h[0] - r * (rt ? 0.06 : 0.15), h[1] - r * (rt ? 0.42 : 0.4), r * 1.2, r * 0.8, rt ? 0.05 : -0.08, 600, { col: '#fbe9a0', word: 'TUESDAYS', lines: 3 }); }
+  }
+  if (scene === 'kitchen' && w === 'N' && prop.sign != null) { const h = handAt('N', 'r'); if (h) penStick(h[0] - r * 0.02, h[1] + r * 0.14, h[0] + r * 0.2, h[1] - r * 0.42, C.pencil, lw); }
+  if (scene === 'kitchen2' && w === 'M') { const h = handAt('M', 'l'); if (h) penStick(h[0] - r * 0.04, h[1] + r * 0.14, h[0] + r * 0.14, h[1] - r * 0.44, INK.blue, lw); }
+}
+const notesHeld = () => gest.folder && dir.pose.T.r === NOTES_UP;
+function penStick(x0, y0, x1, y1, col, lw) { pen(g, [[x0, y0], [x1, y1]], col, lw * 2.6, 630, { sharp: true, n: 1, j: 0 }); pen(g, [[x0, y0], [x0 + (x1 - x0) * 0.14, y0 + (y1 - y0) * 0.14]], INK.g, lw * 2.6, 631, { sharp: true, n: 1, j: 0 }); }
+function drawJar(tms) { // in a hand, or standing on the desk: nowhere else
+  const j = prop.jar, P = pts(); let t;
+  if (j.st === 'held') { const h = handAt(j.by, j.hand); if (!h) return; t = [h[0], h[1] + P.r * 0.2]; } else if (j.st === 'desk') t = P[j.where]; else return;
+  j.x = t[0]; j.y = t[1]; jar(g, j.x, j.y, P.r, 580);
+}
+// for the checks: when the jar changes hands, is put down or leaves the bag, how far is its new place (before anything
+// moves in this picture) from where it was drawn in the picture before? In head radii; asked before and after each picture.
+function jarTrace(pre) { const j = prop.jar; if (scene !== 'class') { j.pk = null; return; } const P = pts(), k = j.st + (j.st === 'held' ? j.by + j.hand : ''), h = j.st === 'held' ? handAt(j.by, j.hand) : null,
+    p = j.st === 'bag' ? [P.bag[0], P.bag[1] + P.r * 0.2] : j.st === 'desk' ? P[j.where] : h ? [h[0], h[1] + P.r * 0.2] : null;
+  if (!pre) { j.pk = k; j.pp = p; } else if (j.pk && j.pk !== k && p && j.pp && !cam.snap && !ui.snap) { j.jump = Math.max(j.jump || 0, Math.hypot(p[0] - j.pp[0], p[1] - j.pp[1]) / P.r); j.changes = (j.changes || 0) + 1; } }
+// the kitchen table and what lies on it
+function kit() {
+  const s = L.stage, r = L.who.T.r, mid = s.x + s.w / 2, sp = Math.min(s.w * 0.2, r * 2.6), ty = s.y + s.h * 0.8, bot = s.y + s.h, two = scene === 'kitchen2';
+  const sw = r * 1.7, sh = Math.min(r * 1.0, (bot - ty) * 0.72), sx = two ? mid - sp * 0.08 : mid - sp * 0.42, sy = ty + (bot - ty) * 0.46, rot = -0.06, ca = Math.cos(rot), sa = Math.sin(rot);
+  const on = (lx, ly) => [sx + lx * ca - ly * sa, sy + lx * sa + ly * ca]; // a place on the sheet
+  const kS = prop.sign == null ? 0 : clamp((now() - prop.sign) / 1300, 0, 1), kT = prop.tries == null ? 0 : clamp((now() - prop.tries) / 3800, 0, 1) * 4, i = Math.min(3, Math.floor(kT));
+  return { mid, sp, ty, bot, sx, sy, sw, sh, rot, kS, kT,
+    holdL: on(-sw * 0.5, sh * 0.05), pencilAt: prop.sign == null ? on(sw * 0.5, sh * 0.1) : on(...signPt(sw * 0.02, sh * 0.16, sw * 0.38, sh * 0.18, kS)),
+    penAt: prop.tries == null ? on(sw * 0.56, sh * 0.2) : on(...signPt(sw * TRY[i][0], sh * TRY[i][1], sw * 0.3, sh * 0.15, Math.min(1, (kT - i) * 1.35))), pointAt: on(-sw * 0.52, sh * 0.2) };
+}
+// ---------- the stage ----------
+function drawStage(tms) {
+  const s = L.stage, T = L.who.T, M = L.who.M, N = L.who.N, r = T.r, lw = Math.max(1.4, s.h * 0.0075);
+  BOIL = Math.floor(tms / 190) % 3;
+  // the picture moves nearer or back in under half a second, and then holds still
+  { const c = camSpec(scene === 'class' ? cam.name : 'wide'), f = cam.from, k = cam.snap || ui.snap || !f ? 1 : ease(clamp((tms - cam.t0) / CAM_MS, 0, 1));
+    for (const q of ['x', 'y', 'z']) cam[q] = k >= 1 ? c[q] : lerp(f[q], c[q], k); if (k < 1) dirty = true; else cam.from = null; }
+  g.save(); g.beginPath(); g.rect(s.x, s.y, s.w, s.h); g.clip();
+  g.translate(s.x + s.w / 2, s.y + s.h / 2); g.scale(cam.z, cam.z); g.translate(-cam.x, -cam.y);
+  if (scene === 'class') {
+    POS.T = T; POS.M = M; POS.N = N; jarTrace(true); const R = L.room, P = pts(), kc = clock(st);
+    g.drawImage(BACK.class[BOIL], s.x, s.y, s.w, s.h);
+    windowPane(g, R.win, kc, lw, s.h / 100);
+    // somebody waits behind the glass of the door: the next mother, and her boy
+    { const want = prop.door ? (prop.door > 1 ? 1 : 0.6) : 0; if (Math.abs(want - prop.doorA) > 0.01) { prop.doorA += (want - prop.doorA) * (cam.snap || ui.snap ? 1 : 0.08); dirty = true; }
+      if (prop.doorA > 0.02) { const gl = R.glass, a = prop.doorA, bob = Math.sin(tms / 900) * gl.h * 0.012, mx = gl.x + gl.w * 0.42, my = gl.y + gl.h * (0.62 - a * 0.2) + bob, hr = gl.w * (0.17 + a * 0.06);
+        g.save(); g.beginPath(); g.rect(gl.x, gl.y, gl.w, gl.h); g.clip(); g.globalAlpha = 0.55 * a; g.fillStyle = '#4a4660';
+        g.beginPath(); g.arc(mx, my, hr, 0, 7); g.fill(); g.beginPath(); g.moveTo(mx - hr * 1.9, gl.y + gl.h); g.quadraticCurveTo(mx - hr * 1.7, my + hr * 1.1, mx, my + hr * 1.05); g.quadraticCurveTo(mx + hr * 1.7, my + hr * 1.1, mx + hr * 1.9, gl.y + gl.h); g.fill();
+        const bx = gl.x + gl.w * 0.8, byy = gl.y + gl.h * 0.86 - Math.abs(Math.sin(tms / 420)) * gl.h * 0.05; g.beginPath(); g.arc(bx, byy, hr * 0.62, 0, 7); g.fill(); g.fillRect(bx - hr * 0.7, byy + hr * 0.5, hr * 1.4, gl.h); g.restore(); g.globalAlpha = 1; } }
+    // the clock: ten minutes, from twenty to six until ten to six. At six Mama goes to work.
+    const cr = R.cr, ccx = R.clock.x, ccy = R.clock.y, mn = 40 + 10 * kc, am = mn / 60 * Math.PI * 2 - Math.PI / 2, ah = (5 + mn / 60) / 12 * Math.PI * 2 - Math.PI / 2;
+    g.fillStyle = INK.white; g.beginPath(); g.arc(ccx, ccy, cr, 0, 7); g.fill(); pen(g, ell(ccx, ccy, cr, cr, 12), INK.g, lw * 1.5, 500, { close: true });
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; pen(g, [[ccx + Math.cos(a) * cr * 0.82, ccy + Math.sin(a) * cr * 0.82], [ccx + Math.cos(a) * cr * 0.93, ccy + Math.sin(a) * cr * 0.93]], INK.g, lw * 0.8, 501 + i, { sharp: true, still: true, n: 1 }); }
+    pen(g, [[ccx, ccy], [ccx + Math.cos(am) * cr * 0.75, ccy + Math.sin(am) * cr * 0.75]], INK.red, lw * 1.3, 520, { sharp: true }); pen(g, [[ccx, ccy], [ccx + Math.cos(ah) * cr * 0.5, ccy + Math.sin(ah) * cr * 0.5]], INK.g, lw * 1.7, 521, { sharp: true });
+    // Mama on her small chair
+    const ch = [[M.x - r * 1.5, s.y + s.h + 6], [M.x - r * 1.5, M.y + r * 0.9], [M.x + r * 1.5, M.y + r * 0.9], [M.x + r * 1.5, s.y + s.h + 6]]; pen(g, ch, INK.wood, lw * 2.2, 530, { sharp: true });
+    pen(g, [[M.x - r * 1.5, M.y + r * 1.5], [M.x + r * 1.5, M.y + r * 1.5]], INK.wood, lw * 2.2, 531, { sharp: true });
+    const mq = drawBody('M', tms), fM = frontOf('M'), fT = frontOf('T'); if (!fM) drawArms('M', tms);
+    // her bag on her knees; when she stands she holds it by its handle
+    const by = mq.y + r * 2.08, bag = [[M.x - r * 0.62, by + r * 0.5], [M.x - r * 0.56, by - r * 0.08], [M.x - r * 0.24, by - r * 0.22], [M.x + r * 0.24, by - r * 0.22], [M.x + r * 0.56, by - r * 0.08], [M.x + r * 0.62, by + r * 0.5], [M.x + r * 0.4, by + r * 0.66], [M.x - r * 0.4, by + r * 0.66]];
+    if (gest.stand) pen(g, [[M.x - r * 0.3, by - r * 0.18], [M.x - r * 0.2, by - r * 0.44], [M.x + r * 0.2, by - r * 0.44], [M.x + r * 0.3, by - r * 0.18]], INK.g, lw * 1.6, 543);
+    g.fillStyle = INK.white; trace(g, bag); g.fill(); fill(g, bag, '#6b4a2e', 540, { ground: 0.7, gap: r * 0.09, a: 0.75 }); pen(g, bag, INK.g, lw * 1.2, 541, { close: true }); fill(g, ell(M.x, by - r * 0.1, r * 0.08, r * 0.06, 6), INK.lamp, 542, { ground: 1 });
+    // Mrs Hill and her desk
+    drawBody('T', tms);
+    const dy = P.dy, dx1 = P.dx1, desk = [[s.x - 4, dy], [dx1, dy], [dx1, s.y + s.h + 4], [s.x - 4, s.y + s.h + 4]];
+    g.fillStyle = INK.white; trace(g, desk, true); g.fill(); fill(g, desk, INK.wood, 550, { sharp: true, ground: 0.55, gap: r * 0.11, a: 0.6, ang: 0.05 }); pen(g, [[s.x - 4, dy], [dx1, dy], [dx1, s.y + s.h]], INK.g, lw * 1.5, 551, { sharp: true });
+    pen(g, [[s.x, dy + r * 0.22], [dx1, dy + r * 0.22]], INK.g, lw, 552, { sharp: true, a: 0.6 });
+    // on the desk: pencils in a pot, the folder with the notes, and what was put down
+    const px = T.x - r * 1.45, pot = box4(px - r * 0.16, dy - r * 0.42, r * 0.32, r * 0.42); if (px - r * 0.3 > s.x) { for (let i = 0; i < 3; i++) pen(g, [[px + (i - 1) * r * 0.09, dy - r * 0.4], [px + (i - 1) * r * 0.2, dy - r * 0.85]], [INK.red, INK.lamp, INK.blue][i], lw * 2, 560 + i, { sharp: true }); g.fillStyle = INK.white; trace(g, pot, true); g.fill(); fill(g, pot, INK.blue, 563, { sharp: true, ground: 0.5, gap: r * 0.05 }); pen(g, pot, INK.g, lw, 564, { sharp: true, close: true }); }
+    { const fx = P.fold[0], fo = [[fx - r * 0.55, dy - r * 0.02], [fx - r * 0.45, dy - r * 0.32], [fx + r * 0.5, dy - r * 0.32], [fx + r * 0.6, dy - r * 0.02]];
+      if (gest.folder && !notesHeld()) for (let i = 0; i < 3; i++) sheet(g, fx + (i - 1) * r * 0.2, dy - r * 0.4 - i * r * 0.03, r * 0.42, r * 0.2, (i - 1) * 0.12, 572 + i * 20, { lines: 1 });
+      g.fillStyle = INK.white; trace(g, fo, true); g.fill(); fill(g, fo, INK.lamp, 570, { sharp: true, ground: 0.6, gap: r * 0.06, ang: 0 }); pen(g, fo, INK.g, lw, 571, { sharp: true, close: true }); }
+    if (prop.paper === 'desk') sheet(g, P.fold[0] + r * 0.12, dy - r * 0.2, r * 0.8, r * 0.2, 0.07, 590, { sign: null, lines: 1 });
+    if (prop.pen === 'desk') penStick(P.pen[0] - r * 0.28, P.pen[1], P.pen[0] + r * 0.28, P.pen[1] - r * 0.04, INK.red, lw); // her pen, put down on the folder
+    if (prop.jar.st === 'desk' && fT) drawJar(tms);
+    if (!fT) { drawArms('T', tms); if (prop.jar.st === 'desk') drawJar(tms); } // the jar stands in front of her arm, unless her hand is on it
+    const nq = drawBody('N', tms); drawArms('N', tms);
+    // the sentence in her hands
+    const np = pose.N; if (np && (V.kind === 'pass' || V.kind === 'pick') && !dir.pose.N.l && !dir.pose.N.r) sheet(g, nq.x, nq.y + np.l[1] * N.r, N.r * 1.5, N.r * 0.42, Math.sin(tms / 700) * 0.03, 620, { lines: 2, ink: C.pencil });
+    if (fT) drawArms('T', tms); if (fM) drawArms('M', tms);
+    drawSlips(tms);
+  } else if (scene === 'corridor') {
+    g.drawImage(BACK.corridor[BOIL], s.x, s.y, s.w, s.h);
+    const r2 = N.r * 1.15, fy = s.y + s.h * 0.93, by = fy - r2 * 0.95, q = { x: s.x + s.w * 0.33, y: by - r2 * 2.1, r: r2 }; POS.N = q; POS.T = { x: s.x + s.w * 0.7, y: s.y + s.h * 0.3, r }; POS.M = { x: s.x + s.w * 0.78, y: s.y + s.h * 0.3, r };
+    for (const sx of [-1, 1]) pen(g, [[q.x + sx * r2 * 1.9, by + r2 * 0.3], [q.x + sx * r2 * 1.9, fy]], INK.g, lw * 1.6, 702 + sx, { sharp: true });
+    g.save(); g.beginPath(); g.rect(s.x, s.y, s.w, by + r2 * 0.15 - s.y); g.clip(); drawBody('N', tms); g.restore(); // she sits on the bench: nothing of her dress hangs through it, only her legs dangle
+    g.fillStyle = INK.white; g.fillRect(q.x - r2 * 2.2, by, r2 * 4.4, r2 * 0.3); fill(g, box4(q.x - r2 * 2.2, by, r2 * 4.4, r2 * 0.3), INK.wood, 700, { sharp: true, ground: 0.6, ang: 0.02 }); pen(g, box4(q.x - r2 * 2.2, by, r2 * 4.4, r2 * 0.3), INK.g, lw * 1.3, 701, { sharp: true, close: true });
+    for (const sx of [-1, 1]) { const lx = q.x + sx * r2 * 0.35, sw = Math.sin(tms / 500 + sx) * r2 * 0.08; pen(g, [[lx, by + r2 * 0.3], [lx + sw, Math.min(fy - r2 * 0.2, by + r2 * 0.75)]], INK.blue, lw * 4, 705 + sx, { sharp: true }); fill(g, ell(lx + sw + r2 * 0.08, Math.min(fy - r2 * 0.13, by + r2 * 0.82), r2 * 0.2, r2 * 0.11, 7), INK.red, 708 + sx, { ground: 0.8 }); }
+    drawArms('N', tms);
+  } else { // the kitchen at night
+    g.drawImage(BACK.kitchen[BOIL], s.x, s.y, s.w, s.h);
+    const K = kit(), mid = K.mid, sp = K.sp, ty = K.ty; POS.M = { x: mid + sp, y: s.y + s.h * 0.46, r }; POS.N = { x: mid - sp, y: s.y + s.h * 0.56, r: r * 0.8 }; POS.T = { x: mid, y: s.y + s.h * 0.86, r };
+    drawBody('M', tms); drawBody('N', tms);
+    const tb = [[mid - sp * 2.4, ty], [mid + sp * 2.4, ty], [mid + sp * 2.6, s.y + s.h + 4], [mid - sp * 2.6, s.y + s.h + 4]]; g.fillStyle = INK.white; trace(g, tb, true); g.fill(); fill(g, tb, INK.wood, 800, { sharp: true, ground: 0.5, gap: r * 0.1, ang: 0.03 }); pen(g, [tb[3], tb[0], tb[1], tb[2]], INK.g, lw * 1.5, 801, { sharp: true });
+    const two = scene === 'kitchen2';
+    sheet(g, K.sx, K.sy, K.sw, K.sh, K.rot, 810, two ? { lines: 2, sign: INK.M, tries: K.kT, ink: INK.g } : { lines: 3, sign: prop.sign != null ? C.pencil : null, signK: K.kS, ink: INK.T });
+    for (let i = 0; i < 3; i++) sheet(g, mid + sp * 1.5 + i * r * 0.12, ty + (s.y + s.h - ty) * 0.45 - i * r * 0.05, r * 1.1, r * 0.5, 0.1 + i * 0.07, 820 + i * 20, { lines: 2, col: i === 2 ? '#f6d9d2' : INK.white });
+    drawArms('N', tms, { top: ty }); drawArms('M', tms, { top: ty });
+    if ((prop.sign != null && K.kS < 1) || (prop.tries != null && K.kT < 4)) dirty = true;
+  }
+  g.restore();
+  jarTrace(false); cam.snap = false; ui.snap = false;
+  pen(g, [[s.x, s.y + s.h], [s.x + s.w * 0.5, s.y + s.h + 1], [s.x + s.w, s.y + s.h]], INK.g, 1.6, 950, { a: 0.5 });
+}
+// Nika's words on their way: a slip of paper from her hands to the listener's ear. It goes round faces, never across one.
+function slipAt(fl, tms) {
+  const k = clamp((tms - fl.t0) / fl.dur, 0, 1), a = Q.N || POS.N, b = Q[fl.to] || POS[fl.to], sd = b.x > a.x ? 1 : -1, e = ease(k), w = a.r * 1.5 * (1 - e * 0.36), h = a.r * 0.42 * (1 - e * 0.36);
+  const p0 = [a.x, a.y + a.r * 1.6], p2 = [b.x - sd * (b.r * LOOKS[fl.to].rx + w * 0.5 + b.r * 0.16), b.y + b.r * 0.06], p1 = [a.x + sd * a.r * 3.3, a.y + a.r * 1.0]; // round her own cheek and pigtail, then up beside the listener's ear
+  return { k, x: (1 - e) * (1 - e) * p0[0] + 2 * e * (1 - e) * p1[0] + e * e * p2[0], y: (1 - e) * (1 - e) * p0[1] + 2 * e * (1 - e) * p1[1] + e * e * p2[1], w, h, rot: Math.sin(k * 9) * 0.16 * (1 - e * 0.5) };
+}
+function drawSlips(tms) { for (const fl of ui.flies) { if (tms < fl.t0) { dirty = true; continue; } const q = slipAt(fl, tms); if (q.k < 1) { sheet(g, q.x, q.y, q.w, q.h, q.rot, 620, { lines: 2, ink: C.pencil }); dirty = true; } } }
+
+// ---------- the words ----------
+let PL = { lh: 20, fs: 15, pad: 11 };
+// a box with round corners: on each side one point a little way in from each corner, and the corner itself between them.
+// pen() and trace() bend the line at the corner point and run straight between the side points. (With one point per
+// corner the whole top edge was a bow, lower at both ends, and a bubble's tail did not stand on it.)
+const rbox = (x, y, w, h, r) => { const ex = Math.min(2 * r, w / 2), ey = Math.min(2 * r, h / 2);
+  return [[x + ex, y], [x + w - ex, y], [x + w, y], [x + w, y + ey], [x + w, y + h - ey], [x + w, y + h], [x + w - ex, y + h], [x + ex, y + h], [x, y + h], [x, y + h - ey], [x, y + ey], [x, y]]; };
+function drawWords(pl, who, tms, o = {}) {
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic'; const lh = o.lh || PL.lh;
+  pl.words.forEach((wd, i) => {
+    if (o.upto != null && i >= o.upto) return;
+    let a = o.alpha == null ? 1 : o.alpha, col = o.col || C.ink, dx = 0, dy = 0;
+    if (wd.kind === 'slot') { col = C.pencil; const t = ui.rub[wd.slot]; if (t != null) { const k = (tms - t) / 420; if (k < 1) { a *= clamp((k - 0.3) / 0.7, 0, 1); dirty = true; } } if (o.live) { dx = Math.sin(tms / 260 + i) * 0.6; dy = Math.cos(tms / 310 + i * 2) * 0.6; } }
+    // a word in ink: Mama's colour, heavy and still. Touched, it shakes its head: it cannot be rubbed out.
+    if (wd.kind === 'ink') { col = C.M; const t = ui.inkAt; if (t != null && tms - t < 420) { dx = Math.sin((tms - t) / 36) * 2.4 * (1 - (tms - t) / 420); dirty = true; } }
+    g.globalAlpha = a; g.fillStyle = col; g.fillText(wd.text, wd.x + dx, wd.y + lh * 0.74 + dy);
+    if (wd.kind === 'ink') { g.strokeStyle = col; g.lineWidth = Math.max(0.7, lh * 0.035); g.lineJoin = 'round'; g.strokeText(wd.text, wd.x + dx, wd.y + lh * 0.74 + dy); } // heavier: an outline of ink round the same letters
+  });
+  g.globalAlpha = 1;
+}
+// every sentence the strip of this screen can hold, so that it is as tall as its longest from the start
+function stripAlts(v) {
+  if (!v.strip) return null; let combos = [[]]; for (const p of v.strip.filter(p => p.o)) combos = combos.flatMap(c => p.o.map((_, o) => [...c, o]));
+  return combos.map(sel => { let k = 0; return v.strip.map(p => typeof p === 'string' ? { text: p, kind: 'plain' } : p.ink ? { text: p.ink, kind: 'ink' } : { text: p.o[sel[k]], kind: 'slot', slot: k++ }); });
+}
+// The type is set as large as fits. On a screen where a hint may come later, room for it is counted from the start,
+// so that nothing moves under a finger when it appears.
+function panel(v, u) {
+  const room = v.kind === 'pass' && !v.demo ? { ...(u || {}), hint: (u && u.hint) || (usedKeys ? HINT_KEYS : HINT_TAP) } : u; let P, K = 0.68;
+  for (const k of [1, 0.93, 0.86, 0.8, 0.74, 0.68]) { P = panel1(v, room, k); K = k; if (!P.tall) break; }
+  return room === u ? P : Object.assign(panel1(v, u, K), { tall: P.tall, over: P.over });
+}
+function panel1(v, u, K) {
+  const p = L.panel, land = L.land, fs = L.fs * K, pad = Math.round(fs * 0.7), lh = Math.round(fs * 1.38), out = { items: [], over: [], fs, lh, pad };
+  const noteF = font('N', fs * 0.84, 'italic '), nlh = Math.round(lh * 0.84), tagH = Math.round(fs * 0.95), cw = p.w / 3;
+  const top = p.y + (land ? pad * 1.5 : pad * 1.3), cy = { T: top, N: top, M: top };
+  const key = c => land ? (c === 'L' ? 'T' : c === 'both' ? 'N' : c) : 'N';
+  const col = c => land ? { x: p.x + { T: 0, N: 1, M: 2 }[key(c)] * cw + pad * 0.7, w: cw - pad * 1.4 } : { x: p.x + pad, w: p.w - 2 * pad };
+  const add = it => { out.items.push(it); return it; };
+  const gapY = pad * (land ? 0.9 : 1.0);
+  // where "Go on" stands on every screen that has it: the same spot, at the foot of the middle
+  const goAt = (f, pd, l) => { const k0 = col('N'), bh = Math.round(Math.max(l + f * 0.9, land ? 30 : 38)); return { x: k0.x, y: p.y + p.h - bh - pd * (land ? 0.8 : 1.2), w: k0.w, h: bh }; };
+  out.go = goAt(fs, pad, lh);
+  const bubble = (c, who, text, loud, dim) => { const { x, w } = col(c), f = font(who, loud ? fs * 1.02 : fs, loud ? 'bold ' : ''), y = cy[key(c)]; const h0 = place(plain(text), 0, 0, w - 2 * pad, f, lh).h; const it = add({ k: 'bubble', who, x, y, w, h: h0 + pad * 1.1 + tagH, f, text, tagH, dim }); it.pl = place(plain(text), x + pad, y + tagH + pad * 0.45, w - 2 * pad, f, lh); cy[key(c)] += it.h + gapY; return it; };
+  const strip = (tokens, own, livePencil, alts) => { const { x, w } = col('N'), f = font('N', fs * 1.02), y = cy.N; let h0 = place(tokens, 0, 0, w - 2 * pad, f, lh).h; if (alts) for (const tk of alts) h0 = Math.max(h0, place(tk, 0, 0, w - 2 * pad, f, lh).h); const it = add({ k: 'strip', x, y, w, h: h0 + pad * 1.1 + tagH, f, tagH, own, live: livePencil }); it.pl = place(tokens, x + pad, y + tagH + pad * 0.45, w - 2 * pad, f, lh); cy.N += it.h + gapY; return it; };
+  const button = (c, text, id, colr, o = {}) => { const k0 = col(c), x = k0.x + (o.insL || 0), w = k0.w - (o.insL || 0) - (o.insR || 0), f = font('N', fs * 0.98, 'bold '); let y = cy[key(c)]; if (id === 'next') { const fixed = out.go.y; if (fixed < y - 0.5) out.tall = 1; y = Math.max(y, fixed); } const pl0 = place(plain(text), 0, 0, w - 2 * pad, f, lh); const bh = Math.round(Math.max(pl0.h + fs * 0.9, land ? 30 : 38)); const it = add({ k: 'button', id, x, y, w, h: bh, f, text, col: colr }); it.pl = place(plain(text), x + pad, y + (bh - pl0.h) / 2, w - 2 * pad, f, lh); it.cx = (w - 2 * pad - it.pl.wide) / 2; cy[key(c)] += bh + gapY * 0.8; return it; };
+  const note = (c, text, o = {}) => { const { x, w } = col(c), y = cy[key(c)] - (o.tight ? gapY * 0.3 : 0), f = o.f || noteF, l = o.lh || nlh; const pl = place(plain(text), x + (o.in || 0), y, w - (o.in || 0), f, l); add({ k: 'note', x, y, w, h: pl.h, pl, f, lh: l, hint: o.hint, plainNote: o.plain }); cy[key(c)] = y + pl.h + gapY * 0.8; };
+  const GO = 'Go on  \u25B8';
+  if (v.kind === 'pass') {
+    const ht = u && u.hint;
+    if (v.tag) note('N', v.tag, { f: font('N', fs * 0.7, 'bold '), plain: 1, lh: Math.round(lh * 0.78) });
+    if (v.note) note('N', v.note);
+    if (v.said2) bubble('M', 'M', v.said2);
+    if (v.said) bubble(v.from, v.from, v.said, v.loud);
+    const s = strip(stripTokens(v), v.own, true, stripAlts(v)); s.slots = true;
+    if (ht && land) note('N', ht, { hint: 1, tight: 1 });
+    if (!v.demo) { // the button stands beside the strip (wide) or right under it (upright), and never moves when a hint comes or goes or a word gets longer
+      const tgt = v.from === 'L' ? 'M' : v.to, c = tgt === 'both' || tgt === 'N' ? 'N' : tgt, toward = tgt === 'N' ? v.from : tgt; // the small arrow points to whoever will hear it
+      const lab = tgt === 'both' ? '\u25C2  Say it to both  \u25B8' : toward === 'T' ? '\u25C2  Say it' + (tgt === 'N' ? '' : ' to ' + NAME.T) : 'Say it' + (tgt === 'N' ? '' : ' to ' + NAME[tgt]) + '  \u25B8';
+      if (land && key(c) !== 'N') cy[key(c)] = Math.max(cy[key(c)], s.y);
+      const side = land && key(c) !== 'N', b = button(c, lab, 'say', tgt === 'both' || tgt === 'N' ? C.N : C[tgt], side ? (key(c) === 'M' ? { insL: fs * 1.7 } : { insR: fs * 1.7 }) : {}); b.strip = s; // room for the arrow between strip and button
+    }
+    if (ht && !land) note('N', ht, { hint: 1 });
+  } else if (v.kind === 'react') {
+    const waiting = u && u.waiting, sd = u && u.said, own = v.own, two = u && u.second && v.text2;
+    if (v.note) note('N', v.note);
+    if (land) { // her sentence stays, pale, in her column until she speaks again
+      if (two) bubble(v.who2, v.who2, v.text2); else if (sd && sd.text && sd.who !== v.who) bubble(sd.who, sd.who, sd.text, sd.loud, 1);
+      strip(plain(v.spoken), own, false);
+      if (v.text && !waiting) bubble(v.who, v.who, v.text);
+    } else {
+      strip(plain(v.spoken), own, false);
+      if (v.text && !waiting) bubble(v.who, v.who, v.text);
+      if (two) bubble(v.who2, v.who2, v.text2);
+    }
+    if (!v.demo) button('N', GO, 'next', C.ink);
+  } else if (v.kind === 'line') {
+    if (v.note) note('N', v.note);
+    if (v.who === 'N') strip(plain(v.text), v.own, false); else bubble(v.who, v.who, v.text, v.loud);
+    button('N', GO, 'next', C.ink);
+  } else if (v.kind === 'pick') { // each answer stands under the woman whose words it carries; Nika's own stands under her thought
+    if (land) { bubble('T', 'T', v.T); bubble('M', 'M', v.M); button('T', v.opts.T, 'pickT', C.T); button('M', v.opts.M, 'pickM', C.M); if (v.note) note('N', v.note); button('N', v.opts.N + '..', 'pickN', C.red); }
+    else { if (v.note) note('N', v.note); bubble('T', 'T', v.T); button('N', v.opts.T, 'pickT', C.T); bubble('M', 'M', v.M); button('N', v.opts.M, 'pickM', C.M); button('N', v.opts.N + '..', 'pickN', C.red); }
+    // none of the three may lie where "Go on" stood a moment ago: a second hasty press must not choose
+    const z = goAt(L.fs, Math.round(L.fs * 0.7), Math.round(L.fs * 1.38));
+    for (const it of out.items) if (it.k === 'button' && it.y + it.h > z.y - 2 && it.x < z.x + z.w && it.x + it.w > z.x) { out.tall = 1; out.onGo = 1; }
+  } else if (v.kind === 'scene') {
+    if (v.note) note('N', v.note, { f: font('N', fs, 'italic '), lh });
+    button('N', GO, 'next', C.ink);
+  } else if (v.kind === 'end') {
+    // the name of the ending has a line of its own above the words; the last picture stays whole
+    const ts = Math.min(fs * 1.9, (p.w - 2 * pad) / (v.title.length * 0.82)), th = Math.round(ts * 1.55); add({ k: 'title', x: p.x + pad, y: top, w: p.w - 2 * pad, h: th, text: v.title, ts }); cy.T = cy.N = cy.M = top + th + gapY;
+    note('N', v.line, { f: font('N', fs * 1.05, 'bold '), lh, plain: 1 });
+    note('N', `You changed ${st.changed} of ${st.lies + st.truths} sentences.`);
+    const lc = land ? 'T' : 'N'; note(lc, 'Four ways it can end:', { f: font('N', fs * 0.8, 'bold '), plain: 1 });
+    for (const id of ORDER) { const seen = S.seen[id] || id === v.id; const { x, w } = col(lc), y = cy[key(lc)], f = font('N', fs * 0.86, id === v.id ? 'bold ' : ''), t = `${seen ? '\u2713' : '\u00B7'}  ${seen ? ENDINGS[id].title : '? ? ?'}`; g.font = f; if (g.measureText(t).width > w) out.over.push('ending name too wide'); add({ k: 'slot', x, y, w, h: Math.round(fs * 1.5), text: t, f, seen }); cy[key(lc)] += Math.round(fs * 1.5); }
+    cy[key(lc)] += gapY * 0.5; button(land ? 'M' : 'N', 'Play again  \u21BB', 'again', C.ink);
+  }
+  out.bottom = Math.max(cy.T, cy.N, cy.M) - gapY * 0.8; if (out.bottom > p.y + p.h + 0.5 || out.tall) { out.tall = 1; if (out.bottom > p.y + p.h + 0.5) out.over.push(`panel too tall by ${Math.round(out.bottom - p.y - p.h)}px`); else if (out.onGo) out.over.push('an answer lies on the Go on spot'); else out.over.push('Go on pushed down'); }
+  for (const it of out.items) if (it.pl && it.pl.wide > (it.k === 'note' ? it.w : it.w - 2 * pad) + 1) out.over.push('a word is wider than its box in ' + it.k);
+  return out;
+}
+function drawPanel(tms) {
+  const waiting = V.kind === 'react' && tms - ui.t0 < ui.delay;
+  const P = panel(V, pargs(waiting)); hot = []; PL = P; const fs = P.fs, lh = P.lh, pad = P.pad;
+  const el = tms - ui.t0 - ui.delay, shown = (tm, off = 0) => { if (!tm) return 1e9; let n = 0; for (const a of tm.at) if (el / 1000 - off >= a) n++; return el < 0 ? 0 : n; };
+  // The clock may have reached the last word between paints. Until the
+  // finished panel has actually been drawn, a press can only reveal it.
+  ui.readyDrawn = V.kind === 'end' ? el >= 1200 : el >= spokenMs() && !pending.length && tms >= ui.busy;
+  const quiet = (V.kind === 'pass' || V.kind === 'pick') && !typed(); // nothing can be chosen while she is still speaking
+  let nb = 0, sdn = 0; ui.titleRect = null; ui.breath = null;
+  for (const it of P.items) {
+    sdn += 7;
+    if (it.k === 'note' && !(quiet && it.hint)) { g.font = it.f; drawWords(it.pl, 'N', tms, { col: it.hint ? C.red : it.plainNote ? C.ink : C.pencil, lh: it.lh }); }
+    if (it.k === 'slot') { g.font = it.f; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = it.seen ? C.ink : C.soft; g.fillText(it.text, it.x, it.y + it.h / 2); }
+    if (it.k === 'title') { // written in red chalk letters, letter by letter, and underlined
+      const t = it.text, ts = it.ts, k = clamp((tms - ui.t0 - 300) / 900, 0, 1), tw = letterWidth(t, ts), tx = it.x + (it.w - tw) / 2, ty = it.y + ts * 0.08; ui.titleRect = [tx - ts * 0.2, it.y, tw + ts * 0.4, it.h];
+      if (k > 0) { letters(g, t.slice(0, Math.ceil(t.length * k)), tx, ty, ts, INK.red, 900, { w: ts * 0.15 }); pen(g, [[tx - ts * 0.2, ty + ts * 1.22], [tx + (tw + ts * 0.4) * k - ts * 0.2, ty + ts * 1.26]], INK.red, ts * 0.09, 901); } if (k < 1) dirty = true;
+    }
+    if (it.k === 'bubble') {
+      const dim = !!it.dim, col = C[it.who] || C.ink, pts = rbox(it.x, it.y, it.w, it.h, Math.min(pad, it.h / 3));
+      g.globalAlpha = dim ? 0.55 : 1; g.fillStyle = INK.white; trace(g, pts); g.fill();
+      // the tail points at whoever speaks
+      const q0 = Q[it.who] || POS[it.who], qx = q0 ? scr(q0.x, q0.y)[0] : 0; if (q0 && it.who !== 'L') { const lwd = Math.max(1.6, fs * 0.11), rr = Math.min(pad, it.h / 3), tx = clamp(qx, it.x + rr * 1.6 + pad * 0.75, it.x + it.w - rr * 1.6 - pad * 0.75), th = pad * (L.land ? 1.05 : 0.74), ax = tx + clamp(qx - tx, -pad * 2, pad * 2) * 0.5;
+        // the tail stands on the straight part of the top edge; its white inside covers the frame line under it, so the tail opens into the bubble
+        pen(g, pts, col, lwd, 60 + sdn, { close: true, a: dim ? 0.45 : 0.95, j: fs * 0.05 }); g.fillStyle = INK.white; trace(g, [[tx - pad * 0.6 + lwd * 0.4, it.y + lwd * 0.5 + fs * 0.05 + 1], [tx - pad * 0.6 + lwd * 0.2, it.y - lwd * 0.2], [ax, it.y - th], [tx + pad * 0.6 - lwd * 0.2, it.y - lwd * 0.2], [tx + pad * 0.6 - lwd * 0.4, it.y + lwd * 0.5 + fs * 0.05 + 1]], true); g.fill();
+        pen(g, [[tx - pad * 0.6, it.y], [ax, it.y - th], [tx + pad * 0.6, it.y]], col, lwd, 61 + sdn, { sharp: true, a: dim ? 0.45 : 0.95, j: fs * 0.02 }); }
+      else pen(g, pts, col, Math.max(1.6, fs * 0.11), 60 + sdn, { close: true, a: dim ? 0.45 : 0.95, j: fs * 0.05 });
+      g.font = font('N', fs * 0.66, 'bold '); g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = col; g.globalAlpha = dim ? 0.45 : 0.9;
+      g.fillText(it.who === 'M' ? (V.english && !dim ? 'MAMA, IN ENGLISH' : 'MAMA, IN OUR LANGUAGE') : it.who === 'L' ? 'THE LETTER' : 'MRS HILL', it.x + pad, it.y + it.tagH * 0.62 + 2); g.globalAlpha = 1;
+      g.font = it.f; const is2 = V.kind === 'react' && it.who === V.who2 && it.text === V.text2, tm = dim ? null : V.kind === 'pick' ? (nb === 0 ? ui.tm : ui.tm2) : is2 ? ui.tm2 : (V.kind === 'pass' && V.said2 && nb === 0 ? null : ui.tm);
+      drawWords(it.pl, it.who, tms, { col, upto: dim ? null : shown(tm, V.kind === 'pick' && nb === 1 ? 0.3 : is2 ? ui.at2 : 0), alpha: dim ? 0.42 : 1 }); if (!dim) nb++;
+    }
+    if (quiet && (it.k === 'strip' || it.k === 'button' || (it.k === 'note' && it.hint))) continue;
+    if (it.k === 'strip') {
+      const pts = [[it.x - 2, it.y + 1], [it.x + it.w * 0.5, it.y - 1], [it.x + it.w + 2, it.y + 2], [it.x + it.w, it.y + it.h], [it.x + it.w * 0.5, it.y + it.h + 1], [it.x + 1, it.y + it.h - 1]];
+      g.fillStyle = 'rgba(58,60,72,0.13)'; g.fillRect(it.x + 3, it.y + 4, it.w, it.h); g.fillStyle = '#fffdf3'; trace(g, pts, true); g.fill(); pen(g, pts, C.pencil, Math.max(1.4, fs * 0.09), 70 + sdn, { sharp: true, close: true, j: fs * 0.04 });
+      g.font = font('N', fs * 0.66, 'bold '); g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = C.N; g.globalAlpha = 0.85; g.fillText(V.kind === 'pass' ? 'NIKA (YOU) WILL SAY' : 'NIKA (YOU)', it.x + pad, it.y + it.tagH * 0.62 + 2); g.globalAlpha = 1;
+      g.font = it.f; drawWords(it.pl, 'N', tms, { live: it.live });
+      if (it.slots) for (const k in it.pl.rects) {
+        const rs = it.pl.rects[k]; let n = 0;
+        for (const r of rs) { const q = []; for (let x = 0; x <= r[2] + 0.1; x += Math.max(4, fs * 0.33)) q.push([r[0] + x, r[1] + lh * 0.95 + (q.length % 2 ? fs * 0.1 : -fs * 0.04)]); if (q.length > 1) pen(g, q, C.red, Math.max(1.5, fs * 0.1), 80 + sdn + (n++) + (+k) * 5, { sharp: true, j: fs * 0.03 }); }
+        if (ui.keys && +k === ui.focus) { // one ring round each line of the chosen pencil words, not one round every word
+          const rows = []; for (const r of rs) { const q = rows.find(o => Math.abs(o[1] - r[1]) < 2); if (q) { const x1 = Math.max(q[0] + q[2], r[0] + r[2]); q[0] = Math.min(q[0], r[0]); q[2] = x1 - q[0]; } else rows.push(r.slice()); }
+          for (const r of rows) pen(g, rbox(r[0] - 5, r[1] - 1, r[2] + 10, lh + 2, 4), C.red, 1.5, 90 + sdn, { close: true });
+        }
+        if (!V.demo) for (const r of rs) hot.push({ x: r[0] - 6, y: r[1] - 5, w: r[2] + 12, h: lh + 10, slot: 1, si: +k, do: () => doAct(['flip', +k]) });
+      }
+      // a word in ink answers a touch: it stays
+      if (it.slots && !V.demo) for (const wd of it.pl.words) if (wd.kind === 'ink') hot.push({ x: wd.x - 5, y: wd.y - 4, w: wd.w + 10, h: lh + 8, ink: 1, do: () => { ui.inkAt = now(); ui.lastAct = now(); sfx('tap', now() / 1000); dirty = true; } });
+    }
+    if (it.k === 'button') {
+      const idx = { pickT: 0, pickM: 1, pickN: 2 }[it.id], foc = ui.keys && V.kind === 'pick' && idx === ui.focus, next = it.id === 'next';
+      const ready = !next || (settled() && !waiting), pts = rbox(it.x, it.y, it.w, it.h, Math.min(pad, it.h / 3));
+      if (!next) { g.fillStyle = INK.white; trace(g, pts); g.fill(); fill(g, pts, it.col, 100 + sdn, { ground: 0.92, a: 0.45, gap: fs * 0.3 }); }
+      // "Go on" is written in full ink from the start: a press works at any moment (the first one finishes the line)
+      pen(g, pts, it.col, Math.max(1.6, fs * 0.11), 101 + sdn, { close: true, j: fs * 0.05, a: next ? 0.8 : 0.95 });
+      // the next step draws the eye with a second outline that breathes: "Say it" until it is known, "Go on" when nobody
+      // answers the sentence or nothing has happened for a while
+      const noAnswer = (V.kind === 'react' && !V.text) || (V.kind === 'line' && V.who === 'N');
+      if ((it.id === 'say' && (saidCount < 2 || idle() > 4000)) || (next && ready && (noAnswer ? idle() > 500 : idle() > 4000))) {
+        ui.breath = it.id; const beat = Math.floor(tms / 380) % 2, e = fs * (beat ? 0.42 : 0.2); pen(g, rbox(it.x - e, it.y - e, it.w + 2 * e, it.h + 2 * e, Math.min(pad, it.h / 3) + e), it.col, Math.max(1.4, fs * 0.09), 103 + sdn, { close: true, j: fs * 0.05, a: beat ? 0.3 : 0.6 });
+        const sp = it.strip; if (sp && L.land && (it.x > sp.x + sp.w || it.x + it.w < sp.x)) { const right = it.x > sp.x, x0 = right ? sp.x + sp.w + fs * 0.25 : sp.x - fs * 0.25, x1 = right ? it.x - e - fs * 0.3 : it.x + it.w + e + fs * 0.3, d = right ? 1 : -1, y = it.y + it.h / 2, hop = beat ? fs * 0.12 * d : 0, hd = Math.min(fs * 0.5, Math.abs(x1 - x0) * 0.6);
+          pen(g, [[x0 + hop, y], [x1 + hop, y]], C.red, Math.max(2, fs * 0.14), 104 + sdn, { sharp: true, j: fs * 0.03 }); pen(g, [[x1 + hop - hd * d, y - hd * 0.75], [x1 + hop, y], [x1 + hop - hd * d, y + hd * 0.75]], C.red, Math.max(2, fs * 0.14), 105 + sdn, { sharp: true, j: fs * 0.03 }); }
+      }
+      if (foc) pen(g, rbox(it.x - 4, it.y - 4, it.w + 8, it.h + 8, pad), C.ink, 2.5, 102 + sdn, { close: true });
+      g.font = it.f; g.save(); g.translate(it.cx, 0); drawWords(it.pl, 'N', tms, { col: next ? C.ink : '#fff' }); g.restore(); g.globalAlpha = 1;
+      const fn = { say: sayIt, next: go, pickT: () => doAct(['pick', 'T']), pickM: () => doAct(['pick', 'M']), pickN: () => doAct(['pick', 'N']), again: restart }[it.id];
+      hot.push({ x: it.x, y: it.y, w: it.w, h: it.h, do: fn, id: it.id });
+    }
+  }
+  // the listener's face also takes the sentence (where the picture shows her)
+  if (V.kind === 'pass' && scene === 'class' && !quiet && !V.demo) for (const w of (V.to === 'both' ? ['T', 'M'] : [V.to])) if (L.who[w] && w !== 'N') { const q = L.who[w], [sx, sy] = scr(q.x, q.y), rr = q.r * cam.z, s = L.stage; if (sx - rr >= s.x && sx + rr <= s.x + s.w && sy - rr >= s.y && sy + rr <= s.y + s.h) hot.unshift({ x: sx - rr, y: sy - rr, w: rr * 2, h: rr * 2, do: sayIt }); }
+  // a tap that did nothing: a red ring round what can be done next. No line is drawn from the tap, so nothing crosses a
+  // face; where three answers wait, all three get the same ring.
+  ui.nudgeRects = [];
+  if (ui.nudge) {
+    const k = (tms - ui.nudge.t) / 1500;
+    if (k >= 1) ui.nudge = null; else {
+      const btn = id => hot.find(h => h.id === id); let tgs = [];
+      if (V.kind === 'pass') { const f = saidCount === 0 && flips === 0 ? hot.find(h => h.slot) : null; if (f) { for (const h of hot) if (h.slot && h.si === f.si) { const q = tgs.find(o => Math.abs(o.y - h.y) < 2); if (q) { const x1 = Math.max(q.x + q.w, h.x + h.w); q.x = Math.min(q.x, h.x); q.w = x1 - q.x; } else tgs.push({ x: h.x, y: h.y, w: h.w, h: h.h }); } } else tgs = [btn('say')]; } // the first time: the pencil words, line by line; later: the button
+      else if (V.kind === 'pick') tgs = ['pickT', 'pickM', 'pickN'].map(btn);
+      else if (V.kind === 'end') tgs = [btn('again')];
+      const al = k < 0.7 ? 1 : (1 - k) / 0.3, beat = Math.floor(tms / 300) % 2, e = fs * (beat ? 0.5 : 0.32); let n = 0;
+      for (const h of tgs) if (h) { const r = [h.x - e, h.y - e, h.w + 2 * e, h.h + 2 * e]; ui.nudgeRects.push(r); pen(g, rbox(r[0], r[1], r[2], r[3], Math.min(pad, h.h / 3) + e), C.red, Math.max(2, fs * 0.13), 132 + (n++), { close: true, a: 0.85 * al, j: fs * 0.06 }); }
+      dirty = true;
+    }
+  }
+  // sound switch
+  const m = L.mute, mx = m.x + m.w * 0.32, my = m.y + m.h / 2, u = m.w * 0.15;
+  // where the picture has come near, or is dark, the button lies on the drawing: there it is a clear round badge with a pencil ring
+  const badge = scene === 'class' ? clamp((cam.z - 1) * 8, 0, 1) : scene === 'corridor' ? 0 : 1;
+  g.fillStyle = `rgba(246,242,231,${0.8 + 0.2 * badge})`; g.beginPath(); g.arc(m.x + m.w / 2, my, m.w * 0.56, 0, 7); g.fill();
+  if (badge > 0.05) pen(g, ell(m.x + m.w / 2, my, m.w * 0.56, m.w * 0.56, 14), C.ink, 1.3, 119, { close: true, still: true, a: 0.5 * badge });
+  const sp = [[mx - u, my - u * 0.7], [mx, my - u * 0.7], [mx + u * 1.2, my - u * 1.6], [mx + u * 1.2, my + u * 1.6], [mx, my + u * 0.7], [mx - u, my + u * 0.7]]; fill(g, sp, C.ink, 120, { sharp: true, ground: 0.8 }); pen(g, sp, C.ink, 1.5, 121, { sharp: true, close: true, still: true });
+  if (S.mute) { pen(g, [[mx + u * 2, my - u], [mx + u * 3.6, my + u]], C.red, 2, 122, { sharp: true, still: true }); pen(g, [[mx + u * 3.6, my - u], [mx + u * 2, my + u]], C.red, 2, 123, { sharp: true, still: true }); } else { pen(g, [[mx + u * 2.1, my - u * 1.1], [mx + u * 2.7, my], [mx + u * 2.1, my + u * 1.1]], C.ink, 1.6, 124, { still: true }); pen(g, [[mx + u * 3, my - u * 1.9], [mx + u * 4, my], [mx + u * 3, my + u * 1.9]], C.ink, 1.6, 125, { still: true }); }
+  return P;
+}
+
+// ---------- the loop ----------
+let last = 0, lastBoil = -1, lastDraw = 0, slow = 0, slowN = 0;
+// The picture is drawn again only when something in it moves: somebody speaks, a face changes, a hand travels,
+// or the pencil lines take their next wobble (about five times a second). A still scene costs almost nothing.
+function frame() {
+  const tms = now(), dt = Math.min(100, tms - last); last = tms;
+  if (pending.length) { const keep = []; for (const p of pending) if (tms >= p.at) { applyP(p); dirty = true; } else keep.push(p); pending = keep; }
+  if (cues.length) runCues(false);
+  if (V.demo && typed() && !pending.length) { // the opening plays itself: the word is rubbed out, the sentence said, the faces answer
+    if (ui.typedAt == null) ui.typedAt = tms; const el = tms - ui.typedAt, q = ui.hurry ? 0.25 : 1;
+    if (V.kind === 'pass') { if (V.sel[0] === 0) { if (el > 650 * q) doAct(['flip', 0]); } else if (tms - ui.flipAt > 1150 * q) doAct(['say']); }
+    else if (V.kind === 'react' && el > 2400 * q) doAct(['next']);
+  }
+  { const h = hintFor(V); if (h !== ui.hintNow) { ui.hintNow = h; dirty = true; } }
+  stepFaces(dt); music(tms);
+  const bt = Math.floor(tms / 190), moving = ui && (!typed() || tms - ui.t0 < ui.delay + 120 || tms < ui.busy || cues.length > 0 || ui.flies.some(f => tms < f.t0 + f.dur + 60));
+  if ((dirty || moving || bt !== lastBoil) && (tms - lastDraw >= 30 || bt !== lastBoil)) {
+    dirty = false; lastBoil = bt; lastDraw = tms; g.setTransform(DPR, 0, 0, DPR, 0, 0); g.drawImage(PAGE, 0, 0, W, H);
+    const a = performance.now(); if (!window.__lite) drawStage(tms); drawPanel(tms);
+    // a device that needs long for a redraw gets a coarser picture instead of a stuttering one
+    slow = slow * 0.8 + (performance.now() - a) * 0.2; if (slow > 50 && DPR > 1 && ++slowN > 6) { dprCap = Math.max(1, DPR - 0.5); slow = 0; slowN = 0; resize(); }
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---------- for the test and film tools ----------
+const logNow = () => ({ kind: V.kind, id: V.id || null, demo: !!V.demo, said1: saidCount, hint: hintFor(V), nudge: !!ui.nudge, who: V.who || null, pc: st.pc, sub: st.sub, sel: (V.sel || []).slice(), lies: st.lies, truths: st.truths, sus: { ...st.sus }, warn: { ...st.warn }, end: st.end, scene, mood: { ...mood }, text: V.kind === 'pass' ? stripText(V.strip, V.sel) : V.text || V.spoken || '', said: V.said || null, n: st.n, mute: S.mute, version: VERSION, cam: cam.name, acts: acts.length });
+function log() {}
+Object.defineProperty(window, '__log', { get: logNow });
+// (an ending counts as ready when its title is written)
+window.__geom = () => { const o = { W, H, dpr: DPR, slots: [], ends: [], buttons: {}, rects: {}, ink: [], bubbles: PL && PL.items ? PL.items.filter(it => it.k === 'bubble').map(it => ({ who: it.who, x: it.x, y: it.y, w: it.w, h: it.h, dim: !!it.dim })) : [], mute: [L.mute.x + L.mute.w / 2, L.mute.y + L.mute.h / 2], who: {} }; for (const h of hot) { if (h.id) { o.buttons[h.id] = [Math.round(h.x + h.w / 2), Math.round(h.y + h.h / 2)]; o.rects[h.id] = [h.x, h.y, h.w, h.h]; } if (h.ink) o.ink.push([Math.round(h.x + h.w / 2), Math.round(h.y + h.h / 2)]); } const P = panel(V, pargs(false)); o.go = [P.go.x, P.go.y, P.go.w, P.go.h]; o.fs = P.fs; for (const it of P.items) if (it.slots) for (const k in it.pl.rects) { const r = it.pl.rects[k][0]; o.slots[+k] = [Math.round(r[0] + r[2] / 2), Math.round(r[1] + P.lh / 2)]; const e = it.pl.rects[k][it.pl.rects[k].length - 1]; o.ends[+k] = [Math.round(e[0] + e[2] / 2), Math.round(e[1] + P.lh / 2)]; } for (const w in L.who) { const [x, y] = scr(L.who[w].x, L.who[w].y); o.who[w] = [Math.round(x), Math.round(y)]; } o.ready = V.kind === 'end' ? now() - ui.t0 >= 1200 : (settled() && now() - ui.t0 >= ui.delay); return o; };
+// what the stage shows at this instant: heads, hands, the jar, the slips on their way (for the checks)
+window.__stage = () => { const cls = scene === 'class', P = cls ? pts() : null, j = prop.jar, o = { scene, cam: { name: cam.name, x: cam.x, y: cam.y, z: cam.z }, stage: { ...L.stage }, panel: { ...L.panel }, mute: { ...L.mute }, r: L.who.T.r, heads: {}, hands: {}, slips: [], prop: { paper: prop.paper, leaflet: prop.leaflet, pen: prop.pen, phone: prop.phone, door: prop.door }, jar: { st: j.st, by: j.by, hand: j.hand, where: j.where, x: j.x, y: j.y, jump: j.jump || 0, changes: j.changes || 0, trip: !!j.trip }, desk: P ? { y: P.dy, x0: L.stage.x, x1: P.dx1, bag: P.bag } : null, busy: Math.max(0, ui.busy - now()), cues: cues.length, delay: ui.delay, spoken: spokenMs(), el: now() - ui.t0, nudge: ui.nudge ? (ui.nudgeRects || []) : [], title: ui.titleRect || null, breath: ui.breath || null, labels: PL && PL.items ? PL.items.filter(it => it.k === 'button').map(it => [it.id, it.text]) : [], room: L.room, clock: clock(st) };
+  for (const w of (cls ? ['T', 'M', 'N'] : scene === 'corridor' ? ['N'] : ['M', 'N'])) if (Q[w]) { o.heads[w] = { x: Q[w].x, y: Q[w].y, rx: Q[w].r * LOOKS[w].rx, ry: Q[w].r * LOOKS[w].ry }; if (pose[w]) o.hands[w] = { l: handAt(w, 'l'), r: handAt(w, 'r') }; }
+  const t = now(); for (const fl of ui.flies) if (t >= fl.t0 && t < fl.t0 + fl.dur) o.slips.push({ to: fl.to, ...slipAt(fl, t) });
+  j.jump = 0; j.changes = 0; return o; };
+window.__place = PLACE;
+window.__draw = () => { dirty = true; lastBoil = -1; };
+window.__do = acts => { for (const a of acts) doAct(a); return window.__log; }; // as __jump, but the speaker then speaks at her own pace
+window.__jump = list => { const keep = [saidCount, flips, hinted, replaying]; replaying = true; for (const a of list) { doAct(a); if (a[0] !== 'flip') finish(); } [saidCount, flips, hinted, replaying] = keep; finish(); ui.rub = {}; return window.__log; }; // straight to a place in the story: every screen on the way is settled at once
+// __fit: every screen laid out four ways; minFs is the smallest type any of them had to be set in, shrunk the number set smaller than the base size
+window.__fit = () => { const bad = []; let minFs = 1e9, minAt = '', shrunk = 0; for (const v of allScreens()) { const long = 'Write down? Tell her: my daughter eats. My daughter is clean. My daughter is first in her class. Write that.'; const uk = usedKeys; for (const keys of [false, true]) for (const second of [false, true]) { usedKeys = keys; const hint = v.kind !== 'pass' || v.demo ? null : v.hint ? (keys ? HINT_KEYS : HINT_TAP) : 'They are waiting. Say it.'; const P = panel(v, { hint, second, said: { who: v.from === 'M' ? 'M' : 'T', text: long } }); if (P.over.length) bad.push({ kind: v.kind, id: v.id || v.text || v.spoken, over: P.over }); if (P.fs < L.fs - 0.01) shrunk++; if (P.fs < minFs) { minFs = P.fs; minAt = v.kind + ' ' + String(v.id || v.text || v.spoken || '').slice(0, 40); } } usedKeys = uk; } return { W, H, fs: L.fs, minFs, minAt, shrunk, screens: allScreens().length, bad }; };
+window.__core = { start, view, act, moves, SCRIPT, ENDINGS, allScreens, stripText };
+window.__restart = restart;
+window.__rec = () => { REC = []; };
+window.__events = () => REC || [];
+window.__audio = () => (liveAC ? liveAC.state : 'none');
+window.__render = async (t0, dur, sr, ch, given) => {
+  const evs = given || REC || [], keep = [AC, master, noiseBuf, voiceBus, musicBus]; if (!given) REC = null; ch = ch || 2;
+  const off = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(ch, Math.ceil(sr * dur), sr); wire(off);
+  for (const [n, t, a] of evs) if (t - t0 >= 0 && t - t0 < dur - 1) PLAY[n](t - t0, a);
+  const buf = await off.startRendering(), len = buf.length, b = new Uint8Array(len * 2 * ch); [AC, master, noiseBuf, voiceBus, musicBus] = keep;
+  for (let c = 0; c < ch; c++) { const d = buf.getChannelData(Math.min(c, buf.numberOfChannels - 1)); for (let i = 0; i < len; i++) { const v = Math.round(clamp(d[i], -1, 1) * 32767), o = 2 * (i * ch + c); b[o] = v & 255; b[o + 1] = (v >> 8) & 255; } }
+  let s = ''; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768)); return { events: evs.length, pcm: btoa(s) };
+};
+
+resize(); if (!resume()) enter(); requestAnimationFrame(frame);
+
+})();
+</script>
+</body>
+</html>

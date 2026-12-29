@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Serinette</title><meta name="description" content="A clockwork songbird that really works. Wind it, open it, and cut it a new song.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%2314399c'/%3E%3Cpath d='M8 19c5 4 11 2 13-3l5-2-5-2c-1-3-6-4-8 0z' fill='%23f0bd5c'/%3E%3C/svg%3E">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Serinette">
+<meta property="og:description" content="A clockwork songbird that really works. Wind it, open it, and cut it a new song.">
+<!-- FINAL ADDRESS GOES HERE: when the host is chosen, write the full address of the picture into the next two lines, for example https://example.org/folder/share.jpg. Most sites ignore a relative one. -->
+<meta property="og:image" content="https://pavel-rp.github.io/small-games/serinette/share.jpg">
+<meta name="twitter:image" content="https://pavel-rp.github.io/small-games/serinette/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A bird of blue and orange enamel sings on a glass case; below it turns the gold wheel that holds its song">
+<meta name="twitter:card" content="summary_large_image">
+<!-- THE DOOR: what is seen until the script (1 MB) has run. These are the only rules for the ground and the veil; src/style.css holds none of them. The title is drawn as an outline (tools/door-title.py), because its font travels inside the script: so it stands there in the first picture and never changes. -->
+<style>html,body{background:#171614;height:100%;margin:0;overflow:hidden}#veil{z-index:9;color:#e9bd6a;background:#171614;place-items:center;transition:opacity .7s,visibility 0s .7s;display:grid;position:fixed;inset:0}body:not(.ready)>:not(#veil){visibility:hidden}body:not(.ready) *{transition:none!important}#veil .name{fill:currentColor;width:114px;height:42px;overflow:visible}#veil #why{text-align:center;color:#cfc4b0;margin:0;font:italic 400 17px/1.5 Georgia,serif;position:absolute;top:calc(50% + 40px);left:24px;right:24px}#veil .wheel{opacity:0;fill:none;stroke:#e9bd6a;width:34px;height:34px;position:absolute;top:calc(50% + 40px);left:calc(50% - 17px)}.alive #veil .wheel{animation:.6s 1.5s both come,14.4s steps(24,end) infinite tick}@keyframes come{to{opacity:.75}}@keyframes tick{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.alive #veil .wheel{animation:.6s 1.5s both come}}.ready #veil{opacity:0;visibility:hidden}</style>
+<script>
+/* no script, no WebGL, or a script that never arrives: one sentence under the title instead of a dark page for ever */
+document.documentElement.className='alive';
+addEventListener('error',function(e){var lost=e.target&&e.target.tagName==='SCRIPT';if(!lost&&!e.message)return;
+function tell(){if(document.body.classList.contains('ready'))return;var gl=0;try{gl=document.createElement('canvas').getContext('webgl2')}catch(x){}
+document.documentElement.className='';document.getElementById('why').textContent=lost||gl?'The bird did not start; loading the page again may help.':'The bird is drawn with WebGL, and this browser does not offer it here.'}
+document.readyState==='loading'?addEventListener('DOMContentLoaded',tell):tell()},true);
+</script>
+  <script defer src="./assets/index-Bo3K67Hy.js"></script>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="A clockwork songbird on a glass case. Drag to look around it."></canvas>
+<div id="veil"><svg class="name" viewBox="0 -330 1140 420" role="img" aria-label="Serinette"><path d="M168 -63Q168 -81 160 -93Q152 -105 140 -113Q128 -121 107 -130Q84 -141 72 -148Q60 -156 53 -166Q46 -176 46 -191Q46 -212 58 -224Q71 -236 92 -236Q127 -236 144 -201Q152 -184 158 -161L161 -162L158 -236H153L145 -220Q131 -231 119 -235Q107 -240 93 -240Q73 -240 57 -232Q41 -223 32 -209Q23 -194 23 -175Q23 -157 32 -144Q40 -131 53 -123Q65 -115 84 -107Q107 -97 119 -90Q132 -82 139 -72Q147 -61 147 -46Q147 -24 133 -11Q119 1 95 1Q66 1 49 -18Q40 -28 35 -40Q30 -53 24 -76L21 -76L26 5H30L37 -13Q48 -4 63 1Q78 5 94 5Q115 5 132 -3Q149 -12 158 -28Q168 -43 168 -63ZM313 -39 314 -38 313 -34Q306 -16 293 -6Q279 3 261 3Q242 3 228 -6Q214 -16 206 -33Q198 -50 198 -72Q198 -94 206 -111Q215 -129 231 -138Q246 -148 266 -148Q290 -148 303 -133Q316 -119 316 -92L314 -91H222Q221 -82 221 -77Q221 -46 234 -30Q246 -14 269 -14Q280 -14 291 -19Q302 -24 310 -35ZM222 -95 288 -97Q289 -101 289 -111Q289 -129 282 -136Q275 -144 262 -144Q246 -144 236 -131Q225 -117 222 -95ZM430 -132Q430 -126 427 -123Q423 -119 418 -119Q414 -119 412 -121Q410 -122 407 -125Q405 -128 403 -129Q401 -131 398 -131Q393 -131 387 -124Q382 -118 379 -109V-5L407 -3V0H337V-3L357 -5V-124L337 -132V-134L376 -148H378V-118Q397 -148 414 -148Q421 -148 426 -143Q430 -138 430 -132ZM474 -213Q481 -213 485 -208Q490 -204 490 -197Q490 -189 485 -185Q481 -180 474 -180Q466 -180 462 -185Q457 -189 457 -197Q457 -204 462 -208Q466 -213 474 -213ZM487 -148H484L444 -134V-132L464 -124V-5L444 -3V0H507V-3L487 -5ZM665 -3V0H601V-3L622 -5V-92Q622 -105 622 -112Q621 -118 619 -123Q616 -129 610 -132Q604 -135 595 -135Q578 -135 564 -120V-5L585 -3V0H522V-3L542 -5V-123L522 -130V-133L561 -146H563V-124Q585 -148 609 -148Q619 -148 628 -143Q637 -138 641 -131Q643 -126 644 -119Q644 -111 644 -92V-5ZM799 -39 800 -38 799 -34Q792 -16 779 -6Q765 3 747 3Q728 3 714 -6Q700 -16 692 -33Q684 -50 684 -72Q684 -94 692 -111Q701 -129 716 -138Q732 -148 752 -148Q776 -148 789 -133Q801 -119 802 -92L800 -91H708Q707 -82 707 -77Q707 -46 720 -30Q732 -14 755 -14Q766 -14 777 -19Q788 -24 796 -35ZM708 -95 774 -97Q775 -101 775 -111Q775 -129 768 -136Q761 -144 748 -144Q732 -144 722 -131Q711 -117 708 -95ZM822 -141 823 -139H839V-30Q839 -20 841 -13Q844 -7 849 -3Q858 3 869 3Q879 3 889 -3Q898 -9 903 -19L902 -20Q896 -14 890 -12Q885 -9 880 -9Q869 -9 865 -17Q861 -23 861 -35V-139H898L900 -144H861V-176L860 -177ZM913 -141 914 -139H930V-30Q930 -20 932 -13Q935 -7 940 -3Q949 3 960 3Q970 3 980 -3Q989 -9 994 -19L993 -20Q987 -14 982 -12Q976 -9 971 -9Q960 -9 956 -17Q952 -23 952 -35V-139H989L991 -144H952V-176L951 -177ZM1125 -39 1126 -38 1125 -34Q1118 -16 1105 -6Q1091 3 1073 3Q1054 3 1040 -6Q1026 -16 1018 -33Q1010 -50 1010 -72Q1010 -94 1018 -111Q1027 -129 1042 -138Q1058 -148 1078 -148Q1102 -148 1115 -133Q1127 -119 1128 -92L1126 -91H1034Q1033 -82 1033 -77Q1033 -46 1046 -30Q1058 -14 1081 -14Q1092 -14 1103 -19Q1114 -24 1122 -35ZM1034 -95 1100 -97Q1101 -101 1101 -111Q1101 -129 1094 -136Q1087 -144 1074 -144Q1058 -144 1048 -131Q1037 -117 1034 -95Z"/></svg><svg class="wheel" viewBox="-17 -17 34 34" aria-hidden="true"><circle r="13" stroke-width="1.5"/><circle r="15" stroke-width="3" pathLength="48" stroke-dasharray="1"/><circle r="3" stroke-width="1.5"/><path d="M0-3V-13M2.9-.9 12.4-4M1.8 2.4 7.6 10.5M-1.8 2.4-7.6 10.5M-2.9-.9-12.4-4"/></svg><p id="why" role="alert"><noscript>The bird is played by a script, and scripts are switched off here.</noscript></p></div>
+<header><h1>Serinette</h1><p>a songbird in clockwork</p></header>
+<div id="tools"><button id="snd" class="call">Tap for sound</button><button id="look" aria-expanded="false" aria-controls="looks">Colours</button></div>
+<div id="looks" hidden><h2>Bird</h2><div id="birds" role="radiogroup" aria-label="Bird"></div><h2>Room</h2><div id="rooms" role="radiogroup" aria-label="Room"></div></div>
+<div id="wind" aria-hidden="true"><svg viewBox="-60 -60 120 120"><circle r="50" class="t"/><circle r="50" class="v" pathLength="100"/><path class="a" d="M-26 -39 A47 47 0 0 1 26 -39 M26 -39 l-1 -11 M26 -39 l-11 1"/></svg></div>
+<p id="hint" role="status"></p>
+<button id="begin" class="big" hidden>Teach it to sing<small>a game in eight tunes</small></button>
+<div id="grade" aria-hidden="true"></div>
+<div id="call" role="status"></div>
+<section id="ending" class="card" aria-label="The end of the eight tunes" hidden></section>
+<div id="tip" hidden></div>
+<section id="panel" aria-live="polite" hidden></section>
+<nav aria-label="What to do"><button data-m="perform">Listen</button><button data-m="lesson">Teach it</button><button data-m="apart">Take apart</button><button data-m="follow">Follow a motion</button><button data-m="cut">Cut a song</button></nav>
+</body></html>

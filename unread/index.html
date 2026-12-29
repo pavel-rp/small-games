@@ -1,0 +1,1289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#080a18">
+<title>Unread</title>
+<meta name="description" content="A page of prose in which the word wolf moves through the sentences only while it is scrolled out of sight. A game played by scrolling. A few minutes. It has sound.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23171a40'/%3E%3Cpath d='M14 6A10 10 0 0 1 14 26A13 13 0 0 0 14 6Z' fill='%23f3ead2'/%3E%3Ccircle cx='9' cy='23' r='1.6' fill='%23ff5d48'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="icon.png">
+<!-- The address the game is published at goes into og:url and og:image below, in place of the two marker words (they stand for this game's own folder, without a slash at the end, e.g. https://example.org/unread) -->
+<meta property="og:type" content="website">
+<meta property="og:title" content="Unread">
+<meta property="og:description" content="A page of prose in which the word wolf moves through the sentences only while it is scrolled out of sight.">
+<meta property="og:url" content="https://pavel-rp.github.io/small-games/unread/">
+<meta property="og:image" content="https://pavel-rp.github.io/small-games/unread/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Evening sky, a crescent moon, and lines of text: Seven lambs are asleep in this sentence. Further down: A wolf lies flat along the top of the wall, being a wall.">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{--ink:#ece9f4;--say:rgba(236,233,244,.88);--dim:rgba(214,220,255,.46);--faint:rgba(214,220,255,.26);--wolf:#ff5d48;--lamb:#ffefb8}
+*{box-sizing:border-box}
+html{background:#080a18;height:100%;overflow:hidden;overscroll-behavior:none;touch-action:pan-y;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;color:var(--ink);font-family:Georgia,"Iowan Old Style","Palatino Linotype",Palatino,"Noto Serif","DejaVu Serif",serif;
+  height:100%;overflow:hidden;overscroll-behavior:none;touch-action:pan-y;-webkit-tap-highlight-color:transparent}
+/* look() excludes the outer two pixels. Keep those pixels completely clear
+   of ink too, with the same halfway point for the reading light. */
+#sc{position:fixed;left:0;top:0;width:100%;height:100%;z-index:1;
+  --trim:2px;--fade:calc(1.1em - 2 * var(--trim));
+  --lo:calc(var(--st,0px) + var(--trim));--hi:calc(100% - var(--sb,0px) - var(--trim));
+  --paper:linear-gradient(to bottom,transparent var(--lo),#000 calc(var(--lo) + var(--fade)),#000 calc(var(--hi) - var(--fade)),transparent var(--hi));
+  -webkit-mask-image:var(--paper);mask-image:var(--paper);touch-action:pan-y;overflow-y:auto;overflow-x:hidden;overflow-anchor:none;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;outline:none;scrollbar-width:thin;scrollbar-color:rgba(214,220,255,.28) transparent}
+body.lock #sc{overflow:hidden}
+::selection{background:rgba(255,239,184,.22)}
+#sky{position:fixed;left:0;top:0;width:100%;height:100%;z-index:0;display:block}
+#page{position:relative;display:flow-root;max-width:32em;margin:0 auto;padding:0 1.25em;padding:env(safe-area-inset-top) max(1.25em,env(safe-area-inset-right)) 0 max(1.25em,env(safe-area-inset-left));font-size:clamp(18px,calc(12px + 1.05vw),25px);line-height:1.32}
+#cover{min-height:56vh;display:flex;flex-direction:column;justify-content:flex-end;padding:1.2em 0 1.3em;margin-top:var(--st,0px)}
+h1{margin:0;font-weight:normal;font-style:italic;font-size:min(3.1em,22vh);letter-spacing:.01em;line-height:1;color:#fff}
+h1 span{display:inline-block;transition:opacity 1.2s}
+#epi{margin:.9em 0 0;color:var(--ink);font-style:italic;max-width:22em}
+#epi span{display:block;margin-top:.22em}
+#go{margin-top:1.5em;display:flex;flex-wrap:wrap;gap:.4em 1.6em;align-items:baseline;transition:opacity .6s}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
+button:disabled{cursor:default}
+#begin{font-size:1.25em;color:#fff;border-bottom:1px solid rgba(255,255,255,.55);padding:.15em 0 .1em}
+#begin:hover,#begin:focus-visible{color:var(--lamb);border-color:var(--lamb);outline:none}
+#fresh,#opening{color:var(--say);font-size:.86em;border-bottom:1px solid var(--dim)}
+#kind{margin:1.4em 0 0;color:var(--say);font-size:.86em;max-width:27em;transition:opacity .6s}
+body.play #kind{opacity:0}
+#note{margin:.4em 0 0;color:var(--say);font-size:.86em;max-width:27em}
+#rule{display:none}
+#last{color:var(--say);font-size:.86em;font-style:italic;margin:.9em 0 0}
+/* The first screen. The page does what it does before it says what it is: a wolf in a sentence, in large type, and the first look away lets it go.
+   Whoever has been here before starts at the title page under it, as before, and this screen is then not in the page at all. */
+#pro{display:none}
+body.pro #pro{display:flex;flex-direction:column;justify-content:center;height:var(--ph,100vh);padding:var(--st,3.4em) 0 3.2em;color:#fff;
+  font-size:min(clamp(27px,calc(13px + 2.45vw),56px),6.4vh);line-height:1.2;width:max(100%,min(19em,calc(50vw + 50% - 1.25em)))}
+#pro p{margin:0 0 .8em;text-shadow:0 0 1.1em rgba(8,10,24,.55)}
+#pro p.was{color:var(--say)}
+#pro #pk{margin:.5em 0 0;font-size:max(18px,.42em);font-style:italic;color:var(--say);text-shadow:none}
+body.pro #cover{min-height:var(--ph,100vh);margin-top:0;padding-top:calc(var(--st,0px) + .8em);padding-bottom:calc(var(--sb,2em) + 1.5em)}
+/* (the title page that follows the first screen: the title, its sentence, and one line about where the lambs and the wolves are. What this is was said on
+   the first screen and is not said twice; nothing is pressed here. It stands at the foot of its window, so that the fold comes next) */
+body.pro #epi{margin-top:.8em;font-size:1.22em;line-height:1.24;max-width:19em}
+body.pro #go,body.pro #last,body.pro #note,body.pro #kind{display:none}
+body.pro #rule{display:block;margin:1.3em 0 0;color:var(--say);font-size:.92em;max-width:27em}
+body.pro.pre #cue{font-size:clamp(26px,calc(14px + 1.6vw),44px);color:#fff}
+body.pre #lines,body.pre #foot{visibility:hidden}
+body.pre #lines{opacity:0}
+body.play #go,body.play #note,body.play #last{opacity:0;pointer-events:none}
+#lines{transition:opacity .7s}
+.ln{height:var(--lh,7em);margin:0;display:flex;flex-direction:column;justify-content:center;position:relative;opacity:.55;transition:opacity .2s}
+/* the reading light: a line that stands whole and still in the window brightens, and when it is bright it has been read (rg: being read, rd: read) */
+.ln.rg{opacity:.8;transition:opacity var(--rt,.8s) linear}
+.ln.rd{opacity:1;transition:opacity .12s}
+/* what reading has done to a wolf with a lamb is written in its line from the moment it has been read, not before */
+.ln .tl{opacity:0;transition:opacity .3s}
+.ln.st .tl{opacity:1}
+.ln .pl{font-style:italic;font-size:.84em;color:#dee3ff;line-height:1.3}
+.ln .cr{margin-top:.28em;color:var(--ink);text-shadow:0 0 1.2em rgba(8,10,24,.9)}
+.ln .cr.q{color:rgba(214,220,255,.7);font-style:italic}
+.ln[data-n]::before{content:attr(data-n);position:absolute;left:-3.2em;top:50%;transform:translateY(-50%);font-size:.6em;color:var(--faint);letter-spacing:.05em;width:2.4em;text-align:right}
+@media (max-width:46em){.ln[data-n]::before{display:none}}
+b.w{color:var(--wolf);font-style:italic;font-weight:bold;display:inline-block;text-shadow:0 0 .9em rgba(255,70,50,.45)}
+b.w i{display:inline-block;font-style:inherit;animation:blink 6.1s infinite}
+b.l{color:var(--lamb);font-weight:bold;display:inline-block;text-shadow:0 0 .8em rgba(255,236,170,.5)}
+b.w.spot{animation:shiver .5s 1;color:#cdb4ae;text-shadow:none;transition:color 1.4s .7s,text-shadow 1.4s .7s}
+b.l.spot{animation:glow .9s 1}
+.ln .say{position:absolute;right:.3em;top:.35em;font-style:italic;font-size:.82em;line-height:1.15;white-space:nowrap;pointer-events:none;opacity:0;text-shadow:0 0 .7em rgba(8,10,24,.95);animation:say 2.4s ease-out 1}
+@keyframes say{0%{opacity:0}12%{opacity:.95}70%{opacity:.8}100%{opacity:0}}
+b.x{color:#bcd0ff;font-weight:normal;font-style:italic}
+.ln .cr.e{color:rgba(226,230,255,.78)}
+/* A running head: turn the arrow here, not at the other end of the page. */
+.alarm{position:fixed;left:env(safe-area-inset-left);right:env(safe-area-inset-right);top:calc(1.6em + env(safe-area-inset-top));z-index:3;pointer-events:none;text-align:center;font-size:var(--ef,16px);line-height:1.35;color:var(--lamb);white-space:nowrap}
+#chase{display:inline-flex;align-items:center;gap:.6em;padding:0 .8em;background:linear-gradient(90deg,transparent,#100f20 10%,#100f20 90%,transparent);text-shadow:0 1px 3px #080a18}
+#chase:not(.on),#chase span:empty{display:none}
+#chase b{color:#ff8069}
+#chase i{font-style:normal}
+#chase span{display:inline-flex;align-items:center;gap:.32em;font-weight:bold;font-variant-numeric:tabular-nums}
+#chase strong{display:inline-block;font: bold 1.42em/0.9 sans-serif;color:#fff4ce}
+@keyframes blink{0%,95.5%,100%{transform:scaleY(1)}97.5%{transform:scaleY(.08)}}
+@keyframes shiver{0%,100%{transform:translateX(0) rotate(0)}15%{transform:translateX(-.09em) rotate(-3deg)}30%{transform:translateX(.09em) rotate(3deg)}45%{transform:translateX(-.07em) rotate(-2deg)}60%{transform:translateX(.06em) rotate(2deg)}80%{transform:translateX(-.03em)}}
+@keyframes glow{0%,100%{text-shadow:0 0 .8em rgba(255,236,170,.5)}40%{text-shadow:0 0 .5em rgba(255,244,200,1),0 0 1.4em rgba(255,236,170,.9)}}
+.tail{margin:0;padding:2.2em 0;color:var(--faint);font-size:.76em;font-style:italic}
+#foot{height:38vh;height:calc(38vh + env(safe-area-inset-bottom))}
+.edge{position:fixed;left:0;right:0;left:env(safe-area-inset-left);right:env(safe-area-inset-right);height:3.4em;pointer-events:none;z-index:3;font-size:clamp(15px,calc(10px + .9vw),21px)}
+#eu{top:0;top:env(safe-area-inset-top)}#ed{bottom:0;bottom:env(safe-area-inset-bottom)}
+/* A running head and a running foot that can be seen: the words go under them. */
+.edge::before{content:'';position:absolute;left:0;right:0;left:calc(-1*env(safe-area-inset-left));right:calc(-1*env(safe-area-inset-right));background:rgba(7,9,24,.46);opacity:var(--b,1);transition:opacity .6s}
+#eu::before{top:0;top:calc(-1*env(safe-area-inset-top));height:var(--st,0px);border-bottom:1px solid rgba(214,220,255,.2)}
+#ed::before{bottom:0;bottom:calc(-1*env(safe-area-inset-bottom));height:var(--sb,0px);border-top:1px solid rgba(214,220,255,.2)}
+body.pre .edge::before{opacity:0}
+body.storm .edge::before{transition:none}
+.edge span{position:absolute;font-style:italic;white-space:nowrap;line-height:1.25;will-change:opacity;text-shadow:0 0 .7em rgba(8,10,24,.95),0 0 .25em rgba(8,10,24,.9)}
+#eu span{top:calc(var(--ef,16px)*1.6)}#ed span{bottom:calc(var(--ef,16px)*.2)}#eu span.r2{top:calc(var(--ef,16px)*.2)}
+#cue{position:fixed;left:50%;bottom:.2em;bottom:calc(.2em + env(safe-area-inset-bottom));z-index:3;color:rgba(236,233,244,.8);font-size:clamp(15px,calc(10px + .9vw),21px);font-weight:bold;line-height:1.25;pointer-events:none;opacity:0;transition:opacity .8s;animation:bob 1.8s ease-in-out infinite}
+#cue.on{opacity:1}
+@keyframes bob{0%,100%{transform:translate(-50%,-.12em)}50%{transform:translate(-50%,.1em)}}
+#flash{position:fixed;left:0;top:0;width:100%;height:100%;background:#fff;opacity:0;pointer-events:none;z-index:5}
+#mute{position:fixed;right:.9em;top:.1em;right:calc(.9em + env(safe-area-inset-right));top:calc(.1em + env(safe-area-inset-top));touch-action:manipulation;z-index:6;font-size:13px;letter-spacing:.08em;color:rgba(214,220,255,.66);font-family:inherit;font-style:italic;line-height:1.2;padding:.25em .3em}
+#mute:hover{color:var(--ink)}
+#mute.ask{color:var(--say)}
+body.lock #mute{color:#1a1630}
+body.pre #mute{display:none}
+#end{position:fixed;left:0;top:0;width:100%;height:100%;z-index:4;display:none;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;color:#2a2340}
+#end .in{max-width:30em;margin:0 auto;padding:22vh 1.25em 3em;padding:calc(22vh + env(safe-area-inset-top)) max(1.25em,env(safe-area-inset-right)) calc(3em + env(safe-area-inset-bottom)) max(1.25em,env(safe-area-inset-left));font-size:clamp(18px,calc(12px + 1.05vw),25px);line-height:1.36}
+#end p{margin:0 0 .7em}
+#end .m{font-style:italic;font-size:.76em;color:rgba(30,24,50,.95)}
+#end b.l{color:#fff;text-shadow:0 0 .5em rgba(255,255,255,.9),0 0 .1em rgba(120,80,40,.7)}
+#end .q{color:rgba(34,28,54,.92)}
+#end .fin{margin-top:2.2em;font-style:italic;font-size:2em;color:#2a2340}
+#again{margin-top:.6em;border-bottom:1px solid rgba(42,35,64,.5);color:#2a2340}
+#end small{display:block;margin-top:3.2em;font-size:.6em;letter-spacing:.04em;color:rgba(42,35,64,.6)}
+#end p, #end .fin, #again, #end small{opacity:0;transition:opacity 1.6s}
+#end.show p, #end.show .fin, #end.show #again, #end.show small{opacity:1}
+#end.show .fin{transition-delay:7.4s}#end.show #again{transition-delay:8.6s}#end.show small{transition-delay:8.6s}
+@media (prefers-reduced-motion:reduce){b.w i,#cue{animation:none}}
+</style>
+</head>
+<body class="pre">
+<canvas id="sky"></canvas>
+<div id="sc" tabindex="-1">
+<main id="page">
+  <section id="pro">
+    <p id="pl"></p>
+    <p id="pw"></p>
+    <p id="pk">A game on one page, a few minutes, with sound. You only scroll.</p>
+  </section>
+  <header id="cover">
+    <h1>Unread</h1>
+    <p id="epi">Nothing on this page moves while you are reading it.<span>Everything else does.</span></p>
+    <div id="go"><button id="begin" type="button">Begin</button><button id="fresh" type="button" hidden>from the first line</button><button id="opening" type="button" hidden>the first sentence again</button></div>
+    <p id="last" hidden></p>
+    <p id="kind">A game on one page, played only by scrolling. A few minutes. It has sound.</p>
+    <p id="note">Seven lambs just below, wolves at the bottom of the page.</p>
+    <p id="rule">Wolves come up from the bottom of the page.</p>
+  </header>
+  <div id="lines"></div>
+  <div id="foot"></div>
+</main>
+</div>
+<div class="edge" id="eu" aria-hidden="true"></div><div class="edge" id="ed" aria-hidden="true"></div>
+<div class="alarm" aria-hidden="true"><div id="chase"></div></div>
+<div id="cue" aria-hidden="true">&darr;</div>
+<div id="flash"></div>
+<button id="mute" type="button" aria-label="Sound on or off">sound on</button>
+<section id="end"><div class="in"></div></section>
+<script>
+(function(){
+'use strict';
+/* ------------------------------------------------------------------ the hill, top to bottom */
+var PLACES=[
+['the fold','The fold, at the top of the hill. Every lamb wears a bell.'],
+['the gate','The gate, tied shut with blue twine.'],
+['the lantern post','The lantern post. The lantern is lit.','by the lantern post'],
+['the water trough','The water trough, with a star in it.','by the water trough'],
+['the stone wall','The stone wall, older than the farm.','by the stone wall'],
+['the stile','The stile, worn smooth by boots.'],
+['the lane','The lane, white with dust.','in the lane'],
+['the old cart','The old cart, one wheel short.'],
+['the bramble hedge','The bramble hedge, all thorns and no berries.','by the bramble hedge'],
+['the thistle patch','The thistle patch. Nobody goes there on purpose.','in the thistle patch'],
+['the well','The well. It is deeper than it looks.'],
+['the beehives','The beehives, humming in their sleep.','by the beehives'],
+['the apple tree','The apple tree, with one apple left.','under the apple tree'],
+['the long grass','The long grass, combed flat by the wind.','in the long grass'],
+['the scarecrow','The scarecrow, who has seen everything and says nothing.'],
+['the ditch','The ditch, full of last week\u2019s rain.','in the ditch'],
+['the plank bridge','The plank bridge. Two planks; one is loose.','on the plank bridge'],
+['the stream','The stream, talking to itself.','in the stream'],
+['the stepping stones','The stepping stones. There are five.','on the stepping stones'],
+['the reeds','The reeds, all leaning the same way.','in the reeds'],
+['the wet meadow','The wet meadow. It keeps boots.','in the wet meadow'],
+['the fallen fence','The fallen fence, which was the end of the farm.','by the fallen fence'],
+['the hay rick','The hay rick, left out since summer.','by the hay rick'],
+['the crooked signpost','The crooked signpost. Both arms point at the ground.'],
+['the chalk pit','The chalk pit, pale in the dark.','in the chalk pit'],
+['the gorse','The gorse, yellow even at night.','in the gorse'],
+['the rabbit warren','The rabbit warren. Everyone is in.','by the rabbit warren'],
+['the ruined hut','The ruined hut. A door, and no walls.','by the ruined hut'],
+['the boulder','The boulder. It was here first.'],
+['the bracken','The bracken, shoulder high.','in the bracken'],
+['the first birch','The first birch, standing out in front of the others.'],
+['the dead oak','The dead oak, holding up the moon.','under the dead oak'],
+['the fern hollow','The fern hollow, where the cold collects.','in the fern hollow'],
+['the pines','The pines. They begin all at once.','among the pines'],
+['the dark under the pines','The dark under the pines.','in the dark under the pines'],
+/* below here the page did not exist until the lightning */
+['the charcoal clearing','The charcoal clearing, cold for years.','in the charcoal clearing'],
+['the split rock','The split rock. Lightning did that, another night.','by the split rock'],
+['the badger sett','The badger sett. Nobody is answering.','by the badger sett'],
+['the black pool','The black pool, with no star in it.','by the black pool'],
+['the boundary stone','The boundary stone. Nobody remembers whose.'],
+['the windfall','The windfall, its roots in the air.','by the windfall'],
+['the deer path','The deer path, narrow as a thought.','on the deer path'],
+['the foxgloves','The foxgloves, shut for the night.','among the foxgloves'],
+['the den','The den, under the roots.','outside the den']
+];
+var N1=35, N=PLACES.length, FLOCK=7;
+/* what the storm does to the lines nobody was reading */
+var AFTER={
+1:'The gate, swinging. The twine is gone.',
+2:'The lantern post. The lantern has blown out.',
+3:'The water trough, full to the brim with rain.',
+6:'The lane, dark with rain.',
+11:'The beehives, silent. Rain on the lids.',
+12:'The apple tree. The apple has come down.',
+13:'The long grass, lying down.',
+14:'The scarecrow, who has turned round to watch.',
+15:'The ditch, running now.',
+17:'The stream, shouting.',
+22:'The hay rick, steaming.',
+26:'The rabbit warren. Everyone is still in.',
+31:'The dead oak. The moon is gone.'};
+/* what a place looks like when you come back to it: read once, left alone for a moment, and it is not quite the same */
+var LEFT={
+1:'The gate. The knot in the twine is on the other side.',
+2:'The lantern post. A moth has found the lantern.',
+3:'The water trough. The star has drifted to the other end.',
+4:'The stone wall, one stone shorter.',
+5:'The stile. Somebody has just crossed it.',
+6:'The lane, with prints in the dust.',
+7:'The old cart, two wheels short.',
+8:'The bramble hedge, all thorns and one berry.',
+9:'The thistle patch. Somebody went there on purpose.',
+10:'The well. The bucket is at the bottom now.',
+11:'The beehives, awake now, and saying so.',
+12:'The apple tree. The apple is on a different branch.',
+13:'The long grass, parted down the middle.',
+14:'The scarecrow, who saw that too and says nothing.',
+15:'The ditch, full of last week\u2019s rain and one ripple.',
+16:'The plank bridge. Two planks; both are loose.',
+17:'The stream, which has changed the subject.',
+18:'The stepping stones. There are still five. You counted.',
+19:'The reeds, all leaning the other way.',
+20:'The wet meadow. It has kept a boot.',
+21:'The fallen fence, a little more fallen.',
+22:'The hay rick, with a dent in it.',
+23:'The crooked signpost. One arm points at you now.',
+24:'The chalk pit, pale in the dark, with one paw print.',
+25:'The gorse, yellow, and shaking.',
+26:'The rabbit warren. Everyone has gone further in.',
+27:'The ruined hut. A door, no walls, and the door is ajar.',
+28:'The boulder. It was over there first.',
+29:'The bracken, head high now.',
+30:'The first birch, one step further out.',
+31:'The dead oak, holding the moon in the other hand.',
+32:'The fern hollow. It has collected a little more.',
+33:'The pines. There is one more than there was.'};
+var WOLF=[
+'A {w} stands {at}, perfectly still.',
+'The {w} {at} has one paw in the air.',
+'A {w} is looking at {p} as if it had never seen one before.',
+'The {w} {at} is pretending to be a shadow.',
+'A {w} has stopped {at}, looking the other way.',
+'The {w} {at} was not moving. You can check.',
+'A {w} sits {at}, innocent as a dog.',
+'There is a {w} {at}. It says it has been there all night.',
+'A {w} is halfway past {p}, holding its breath.'];
+var WOLF_AT={
+1:'A {w} has its nose through the bars of the gate.',
+2:'A {w} sits under the lantern in plain sight, hoping that is the trick.',
+3:'A {w} is drinking from the trough. The star is gone.',
+4:'A {w} lies flat along the top of the wall, being a wall.',
+7:'A {w} lies under the old cart, where the wheel should be.',
+10:'A {w} is looking down the well, suddenly very interested in wells.',
+11:'A {w} is tiptoeing past the beehives. Even it knows better.',
+12:'A {w} looks up at the last apple, as anyone would.',
+14:'A {w} stands by the scarecrow with its front legs out. Two scarecrows.',
+16:'A {w} is on the loose plank, not daring to breathe.',
+18:'A {w} sits in the stream among the stones. There are six stones now.',
+22:'There is a {w} in the hay rick, badly hidden. Two ears.',
+23:'A {w} is reading the signpost.',
+26:'A {w} has its head down a rabbit hole. The rest of it is still here.',
+28:'There are two boulders tonight. One of them has a tail. ({w}.)',
+30:'A {w} is behind the first birch, which is much too thin.',
+36:'A {w} stands in the split of the rock. It fits exactly.',
+38:'A {w} is looking at itself in the black pool.'};
+var FLEE=[
+'The {w} is leaving by way of {p}, in no particular hurry.',
+'A {w} is going back down past {p}. It only came to look.',
+'The {w} {at} has remembered something it left in the forest.',
+'A {w} is backing away past {p}, as if that had been the plan.',
+'The {w} {at} has somewhere else to be, suddenly.'];
+// what the wolf is doing, what reading has done to it, and what to do next: in that order, because that is the order it happens in
+var TAIL='<span class="tl"> Reading this line has stopped it. Now look away, and it will drop the {l}.</span>';
+var CARRY=['The {w} {at} has a {l}.'+TAIL,'A {w} has a {l} {at}.'+TAIL];
+var LAMB=[
+'A {l} is standing {at}, not going anywhere in particular.',
+'One {l} has stopped {at}, in the middle of a step.',
+'A {l} waits {at} and looks at you.',
+'There is a {l} {at}. It was only resting.',
+'A {l} {at} is chewing, and has been all along.'];
+var LAMB_AT={
+3:'A {l} is at the trough, drinking the star.',
+9:'A {l} is in the thistle patch, on purpose.',
+12:'A {l} is under the apple tree, looking at the apple.',
+14:'A {l} is standing by the scarecrow, for the company.',
+18:'A {l} is on the second stepping stone, thinking about the third.',
+20:'A {l} is in the wet meadow up to its knees, not complaining.'};
+var HOG=['A {x} is on its way past {p}, in no hurry.','The {x} has stopped {at}. It has all night.','A {x} {at} is thinking it over.'];
+var HOG_WET='The {x} {at} has rolled itself up against the rain.';
+var OWL={4:'An {o} sits on the stone wall and has already seen you.',7:'An {o} sits on the shaft of the old cart.',12:'An {o} is in the apple tree, not interested in the apple.',
+14:'An {o} sits on the scarecrow\u2019s hat. The scarecrow lets it.',23:'An {o} sits on the signpost, pointing nowhere as well.',27:'An {o} sits in the doorway of the ruined hut.',
+30:'An {o} is in the first birch, bending it.',31:'An {o} sits in the dead oak, next to the moon.'};
+var OWL_WET='The {o} is in the doorway of the ruined hut, out of the rain.';
+var PERCH=[4,7,12,14,23,27,30,31], PERCH_WET=[4,7,14,23,27,30];
+var HINT='The storm has blown the gate open. A {l} has stopped {at}. It will walk on home when you look away.';
+var STIFF='A {l} stands stiff {at}. The page went by too fast for it.';
+var HINT2='A {l} has stopped {at}. It will walk on home when you look away.';
+// the first wolf only: once that it stands still while it is read, once that it is the same wolf, somewhere else, when it is read again
+var FIRST='There is a {w} {at}. It will not move while you are reading this line.';
+var AGAIN_UP='The {w} from {q} is {at} now. It came closer while you were reading something else.';
+var AGAIN_DN='The {w} from {q} is {at} now. It went back down while you were reading something else.';
+var DROPPED='A {l} is sitting {at}, damp and surprised.';
+// a lamb that a read wolf has dropped: what the reader assumed anyway (four testers of four), now true and said
+var SAFE=['The {l} the wolf dropped is {at} now, running home. No wolf takes a {l} twice.','A {l} that a wolf has dropped is passing {p} at a run, on its way home. No wolf takes a {l} twice.'];
+var NUM=['No','One','Two','Three','Four','Five','Six','Seven'];
+var TIMES=['Never','Once','Twice','Three times','Four times','Five times','Six times','Seven times'];
+var TW='<b class="w">w<i>o</i>lf</b>', TL='<b class="l">lamb</b>', TLS='<b class="l">lambs</b>';
+
+/* ------------------------------------------------------------------ state */
+var S, mode='cover', blind=false, seq=null;
+var TREAD=window.__T||1.2, SLOW=260, PATIENCE=20, FRIGHT=3.5, HASTE=5, STOOD=20, STOODE=40;   // TREAD: seconds a line must stand whole in the window, the page still, before it has been read. SLOW: px a second under which the page counts as still
+var els=[], seen=[], well=[], near=[], lit=[], rdT=[], dirty=[], dq=[], tops=[], ct=[], cb=[], LH=120, TOPS=0, BOTS=0, FADE=9;   // TOPS, BOTS: the strips at the top and the bottom of the window that belong to the words from the lines nobody is reading (the count of lambs home, the steps, the bells, the alarm); prose is not shown there and does not count as read there
+var $=function(id){return document.getElementById(id)};
+var sc=$('sc'),page=$('page'), linesEl=$('lines'), flashEl=$('flash'), eu=$('eu'), ed=$('ed'), cue=$('cue'), endEl=$('end');
+var tail1, tail2, extEl;
+/* the first screen (see the styles): on for a first visit, off for whoever has been here */
+var proOn=false, proT=0, proDone=false, PROWAIT=4.4, cover=$('cover'), proEl=$('pro'), plEl=$('pl'), pwEl=$('pw');   // PROWAIT: seconds a first screen is left alone before the far lightning, counted from the moment the page has settled (0.6 s after it opens): five seconds in all
+var PW0='There is a '+TW+' in this sentence. It cannot move while you are reading it.';
+var PW1='There was a wolf in this sentence. It went down the page as soon as you looked away.', PW2='There was a wolf in this sentence. It went down the page while the page was dark.';
+function proLambs(){
+  var h=S.inFold;
+  if(S.phase===2)return 'Further down this page the gate is open, and the '+TLS+' are out.';
+  return (h===FLOCK?'Seven '+TLS+' are':NUM[h]+' '+(h===1?TL+' is':TLS+' are'))+' asleep further down this page.'+(h===FLOCK?'':' There were seven.');
+}
+function setPro(on){proOn=on;proDone=false;proT=0;document.body.classList.toggle('pro',on);if(on){pwEl.className='';pwEl.innerHTML=PW0;plEl.innerHTML=proLambs();cue.classList.add('on');}}
+function inWin(e){var r=e.getBoundingClientRect();return Math.min(r.bottom,innerHeight-BOTS)-Math.max(r.top,TOPS)>2;}
+function proSeen(){return proOn&&!blind&&inWin(pwEl);}
+// (their new words may be longer and push the others: so they are written only when the whole first screen is out of the window, or dark)
+function proOut(){if(blind)return true;var r=proEl.getBoundingClientRect();return r.bottom<=TOPS+2||r.top>=innerHeight-BOTS-2;}
+// the two sentences of the first screen are like every other sentence of the page: they change only out of sight
+function proStep(){
+  if(!proOn||mode!=='play')return;
+  if(!proOut())return;
+  if(!proDone&&S.pro>1){proDone=true;pwEl.className='was';pwEl.innerHTML=S.pro===3?PW2:PW1;}
+  var t=proLambs();if(t!==plEl.__t){plEl.__t=t;plEl.innerHTML=t;}
+}
+// The wolf of the first screen takes a lamb out of the fold and stands with it beside the window. (Also the lesson of the dry evening for whoever began at the title page.)
+function stage(dark){
+  var last=lastLine(),q=-1,lw,k;
+  if(S.pro===1&&tops[0]-sc.scrollTop>=innerHeight-BOTS)q=1;   // the wolf of the first screen, the window still above the hill: on the first line under the fold
+  else for(k=1;k<=last&&!near[k];k++)q=k;           // else on the first line above the window
+  if(!(q>0&&(lw=spawnWolf(q))))return false;
+  S.staged=1;S.inFold--;lw.carry=S.nid++;lw.from=0;lw.cs=0;lw.gl=0;lw.t=0.7;lesson(lw);dirty[0]=true;if(!dark)whisper(0,'baa!','b');
+  if(S.pro===1){S.pro=dark?3:2;lw.pro=1;store('unread.seen',1);}
+  return true;
+}
+function fresh(){return {v:7,les:0,lesT:-99,bell:{},gone:[],caught:0,held:0,fw:{st:0,id:0,line:0},hr:false,rd:{},left:{},stare:0,hog:{line:5,t:7,d:1},owl:{line:14,t:16},lostAt:[],pro:0,phase:1,t:0,tTurn:-1,wolves:[],lambs:[],inFold:FLOCK,lost:0,wool:{},sight:0,ext:false,ended:false,nid:1,spawnCd:0,scrolled:false,idle:0,quiet:0};}
+function store(k,v){try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
+function load(k){try{var s=localStorage.getItem(k);return s?JSON.parse(s):null;}catch(e){return null;}}
+
+/* ------------------------------------------------------------------ build the page */
+function build(){
+  linesEl.innerHTML='';els=[];
+  function ln(i,parent){var p=document.createElement('p');p.className='ln';if(i>0&&i%5===0)p.setAttribute('data-n',i);parent.appendChild(p);els[i]=p;}
+  var i;for(i=0;i<N1;i++)ln(i,linesEl);
+  tail1=document.createElement('p');tail1.className='tail';linesEl.appendChild(tail1);
+  extEl=document.createElement('div');extEl.hidden=true;linesEl.appendChild(extEl);
+  for(i=N1;i<N;i++)ln(i,extEl);
+  tail2=document.createElement('p');tail2.className='tail';tail2.textContent='This is the bottom of the page.';extEl.appendChild(tail2);
+  for(i=0;i<N;i++){seen[i]=false;well[i]=false;near[i]=false;lit[i]=false;rdT[i]=0;dirty[i]=true;dq[i]=null;}
+}
+function applyExt(){extEl.hidden=!S.ext;tail1.textContent=S.ext?'This was the bottom of the page.':'This is the bottom of the page.';}
+function fill(t,i){return t.replace('{w}',TW).split('{l}').join(TL).replace('{p}',PLACES[i][0]).replace('{at}',PLACES[i][2]||('at '+PLACES[i][0]));}
+// which of several sentences a wolf gets: not the one a wolf within two lines of it has just been given
+function pick(arr,key,h,w,i,ok){
+  var n=arr.length,x=h%n,t,k,o,clash;
+  for(t=0;t<n;t++,x=(x+1)%n){
+    if(ok&&!ok(x))continue;clash=false;
+    for(k=0;k<S.wolves.length;k++){o=S.wolves[k];if(o!==w&&Math.abs(o.line-i)<=2&&o.tk===key+x)clash=true;}
+    if(!clash)break;
+  }
+  w.tk=key+x;return arr[x];
+}
+function wolfAt(i){for(var k=0;k<S.wolves.length;k++)if(S.wolves[k].line===i)return S.wolves[k];return null;}
+function lambAt(i){for(var k=0;k<S.lambs.length;k++)if(S.lambs[k].line===i)return S.lambs[k];return null;}
+function carried(){var c=0;for(var k=0;k<S.wolves.length;k++)if(S.wolves[k].carry!=null)c++;return c;}
+function out(){return S.lambs.length+carried();}
+function lastLine(){return S.ext?N-1:N1-1;}
+function foldText(){
+  var h=S.inFold,o=out();
+  if(S.phase===1){
+    if(h===FLOCK)return 'Seven '+TLS+' are asleep in this sentence.';
+    return NUM[h]+' '+(h===1?TL+' is':TLS+' are')+' asleep in this sentence. There were seven.';
+  }
+  if(h===0)return 'The gate is open. No '+TLS+' are in this sentence, and none will come in while you watch.';
+  return NUM[h]+' '+(h===1?TL+' is':TLS+' are')+' back in this sentence, pretending '+(h===1?'it':'they')+' never left.'+(o?' The others will not come in while you watch.':'');
+}
+function text(i){
+  var base=PLACES[i][1], cr='', q=false, ex=false, w, l;
+  if(i===0)cr=foldText();
+  if(S.phase===2&&AFTER[i])base=AFTER[i];else if(S.left[i]>=2&&LEFT[i])base=LEFT[i];
+  if(i>0){
+    w=wolfAt(i);l=lambAt(i);
+    if(w){
+      if(w.carry!=null)cr=fill(CARRY[w.pro?0:(w.id+i)%CARRY.length],i);
+      else if(w.flee>0||w.leave)cr=fill(pick(FLEE,'f',w.id*5+i,w,i,function(x){return x!==2||i<29;}),i);   // nothing is left in the forest by a wolf that is in it
+      else if(S.fw.st===0)cr=fill(FIRST,i);
+      else if(S.fw.st===1&&w.id===S.fw.id&&i!==S.fw.line)cr=fill(i<S.fw.line?AGAIN_UP:AGAIN_DN,i).replace('{q}',PLACES[S.fw.line][0]);
+      else if(WOLF_AT[i]&&(w.id+i)%4!==0){cr=fill(WOLF_AT[i],i);w.tk='a'+i;}
+      else cr=fill(pick(WOLF,'w',w.id*7+i*3,w,i),i);
+    }else if(l){
+      if(l.st==='hint')cr=fill(HINT,i);
+      else if(l.st==='hint2')cr=fill(HINT2,i);
+      else if(l.st==='dropped')cr=fill(DROPPED,i);
+      else if(l.safe)cr=fill(SAFE[(l.id+i)%SAFE.length],i);
+      else if(l.fr)cr=fill(STIFF,i);
+      else if(!S.hr)cr=fill(HINT2,i);   // until one such line has really been read, every lamb says how it walks
+      else if(LAMB_AT[i]&&(l.id+i)%3!==0)cr=fill(LAMB_AT[i],i);
+      else cr=fill(LAMB[(l.id*3+i)%LAMB.length],i);
+    }else if(S.bell[i]){cr=fill('A bell lies {at}, with no {l} in it.',i);q=true;}
+    else if(S.wool[i]){cr=fill('There is a tuft of wool {at}. A wolf has just taken a {l} from here.',i);q=true;}
+    else if(S.owl.line===i){cr=((S.phase===2&&i===27)?OWL_WET:OWL[i]||OWL_WET).replace('{o}','<b class="x">owl</b>');ex=true;}
+    else if(S.hog.line===i){cr=fill(S.phase===2?HOG_WET:HOG[(i+S.hog.d+3)%HOG.length],i).replace('{x}','<b class="x">hedgehog</b>');ex=true;}
+    else if(i===N1-1&&S.phase===1){cr='More wolves are waiting in this sentence. They do not like being read.';q=true;}
+    else if(i===N-1){cr='This is where the wolves were, before you started reading.';q=true;}
+  }
+  return '<span class="pl">'+base+'</span>'+(cr?'<span class="cr'+(q?' q':'')+(ex?' e':'')+'">'+cr+'</span>':'');
+}
+function renderLine(i,force){
+  var e=els[i],h=text(i);
+  if(!force){
+    // The words of this line are out of the window. The new words must be out of it too (a longer sentence stands higher and lower in its line):
+    // set them, measure, and if any of them would show, put the old ones back before anything is drawn and try again when the page has moved.
+    var y=sc.scrollTop;if(dq[i]&&dq[i].y===y&&dq[i].h===h)return;
+    var old=e.innerHTML,oa=ct[i],ob=cb[i];e.innerHTML=h;inner(i);
+    var a=tops[i]-y+ct[i],b=tops[i]-y+cb[i];
+    if(Math.min(b,innerHeight-BOTS)-Math.max(a,TOPS)>0){e.innerHTML=old;ct[i]=oa;cb[i]=ob;dq[i]={y:y,h:h};return;}
+  }else{e.innerHTML=h;inner(i);}
+  dq[i]=null;dirty[i]=false;e.classList.remove('st');
+  var o=els[i].querySelector('b.w i');if(o)o.style.animationDelay=(-Math.random()*6).toFixed(2)+'s';
+}
+function render(force){for(var i=0;i<N;i++)if(dirty[i]&&(force||!seen[i]))renderLine(i,force);}
+
+/* ------------------------------------------------------------------ layout: every line has one fixed height, so nothing ever shifts */
+var lastW=0,lastH=0,titleR=0;
+function layout(){
+  var cands=['<span class="pl">The scarecrow, who has seen everything and says nothing.</span><span class="cr">'+HINT.replace('{l}',TL).replace('{at}','in the dark under the pines')+'</span>',
+    '<span class="pl">'+PLACES[0][1]+'</span><span class="cr">Three '+TLS+' are back in this sentence, pretending they never left. The others will not come in while you watch.</span>'];
+  var lp='',pi;for(pi=1;pi<N;pi++)if(PLACES[pi][0].length>lp.length)lp=PLACES[pi][0];
+  cands.push('<span class="pl">The scarecrow, who has seen everything and says nothing.</span><span class="cr">'+AGAIN_DN.replace('{w}',TW).replace('{q}',lp).replace('{at}','in the dark under the pines')+'</span>');
+  cands.push('<span class="pl">The scarecrow, who has seen everything and says nothing.</span><span class="cr">'+CARRY[1].replace('{w}',TW).split('{l}').join(TL).replace('{at}','in the dark under the pines')+'</span>');
+  cands.push('<span class="pl">The scarecrow, who has seen everything and says nothing.</span><span class="cr">'+CARRY[0].replace('{w}',TW).split('{l}').join(TL).replace('{at}','in the dark under the pines')+'</span>');
+  document.documentElement.style.setProperty('--ph',innerHeight+'px');
+  var fs=parseFloat(getComputedStyle(page).fontSize)||20,need=0;
+  for(var c=0;c<cands.length;c++){var m=document.createElement('p');m.className='ln';m.style.cssText='position:absolute;visibility:hidden;height:auto;left:0;right:0';
+    m.innerHTML=cands[c];linesEl.appendChild(m);need=Math.max(need,m.offsetHeight);linesEl.removeChild(m);}
+  LH=Math.round(Math.max(innerHeight*0.17,need+fs*1.1));
+  linesEl.style.setProperty('--lh',LH+'px');
+  var ef=parseFloat(getComputedStyle(eu).fontSize)||16;
+  TOPS=Math.round(eu.getBoundingClientRect().top+ef*3.5);BOTS=Math.round(Math.max(0,innerHeight-ed.getBoundingClientRect().bottom)+ef*2.15);   // the rows of words end .45em short of this: a clear gap before the first prose
+  document.documentElement.style.setProperty('--st',TOPS+'px');document.documentElement.style.setProperty('--sb',BOTS+'px');document.documentElement.style.setProperty('--ef',ef+'px');
+  FADE=Math.round((parseFloat(getComputedStyle(sc).fontSize)||16)*0.55);document.documentElement.style.setProperty('--rt',TREAD+'s');
+  var tr=document.createRange();tr.selectNodeContents(page.querySelector('h1'));titleR=tr.getBoundingClientRect().right;
+  measure();lastW=innerWidth;lastH=innerHeight;
+}
+function measure(){for(var i=0;i<N;i++){tops[i]=els[i].offsetTop;inner(i);}}
+// where the words of a line stand inside its box: only the words count, not the empty part of the box above and below them
+function inner(i){var e=els[i],f=e.firstChild,l=e.querySelector('.cr')||f;if(f&&l&&l.offsetHeight){ct[i]=f.offsetTop;cb[i]=l.offsetTop+l.offsetHeight;}else if(ct[i]==null){ct[i]=LH*0.3;cb[i]=LH*0.7;}}
+function topLine(){var y=sc.scrollTop;for(var i=0;i<N;i++)if(tops[i]+LH>y+2)return i;return N-1;}
+function onResize(){
+  if(Math.abs(innerWidth-lastW)<2&&Math.abs(innerHeight-lastH)<140)return;
+  var i=topLine(),off=sc.scrollTop-tops[i],atTop=sc.scrollTop<4;
+  layout();if(!atTop)sc.scrollTop=tops[i]+off;
+}
+function look(){
+  var y=sc.scrollTop,vh=innerHeight,last=lastLine();
+  for(var i=0;i<N;i++){
+    if(i>last||blind){seen[i]=false;well[i]=false;near[i]=false;continue;}
+    // seen: any part of its words is in the window (then nothing in it may change). read: all of its words are, clear of the fade at the two edges
+    var a=tops[i]-y+ct[i],b=tops[i]-y+cb[i],lo=TOPS,hi=vh-BOTS;
+    seen[i]=Math.min(b,hi)-Math.max(a,lo)>2;well[i]=a>=lo+FADE&&b<=hi-FADE;near[i]=tops[i]-y<hi&&tops[i]-y+LH>lo;   // near: any part of the line's box is in the window. Nothing may step ONTO such a line, because the sentence it brings could reach into the window
+  }
+}
+// Reading takes time. A line has been read when all of its words have stood in the window, clear of the two edges, for TREAD seconds with the page still
+// (slower than SLOW, and no wheel or finger pushing it against an end). It brightens while that time runs and is bright when it has run: the reading light.
+// Once read it stays read until an edge cuts its words. A line that rushes past was not read.
+function reading(dt){
+  var still=speed<SLOW&&stir<=0,i,e,any=false;
+  for(i=0;i<N;i++){e=els[i];if(lit[i]&&well[i])any=true;
+    if(!well[i]){if(lit[i]||rdT[i]>0){lit[i]=false;rdT[i]=0;e.classList.remove('rd','rg');}continue;}
+    if(lit[i])continue;
+    if(still){if(!(rdT[i]>0))e.classList.add('rg');rdT[i]+=dt;if(rdT[i]>=TREAD){lit[i]=true;e.classList.add('rd');e.classList.remove('rg');}}
+    else if(rdT[i]>0){rdT[i]=0;e.classList.remove('rg');}
+  }
+  // At night the hill knows when nobody is reading: after HASTE seconds without one read line in the window the wolves go at three times their pace, until a line is read again.
+  if(S.phase===2&&!seq&&!blind){if(any)S.unr=0;else{S.unr=(S.unr||0)+dt;if(S.unr>HASTE)S.unT=(S.unT||0)+dt;}}
+}
+// the place the reader is at: the line nearest the middle of the window (-1: still on the title page)
+function readerLine(){var y=sc.scrollTop,m=y+(TOPS+innerHeight-BOTS)/2,b=0,bd=1e9,i,d,last=lastLine();if(tops[0]-y>innerHeight-BOTS)return -1;for(i=0;i<=last;i++){d=Math.abs(tops[i]+LH/2-m);if(d<bd){bd=d;b=i;}}return b;}
+
+/* ------------------------------------------------------------------ sound: everything is synthesised here */
+var LIFT=1.42,PADHI=-0.4,PADLO=-0.6,GROWLHI=-1.3,CRACK=0.7;
+function tanh(x){var e=Math.exp(2*x);return (e-1)/(e+1);}
+function makeSound(ac,dest){
+  var o={},master=ac.createGain();master.gain.value=0.9;
+  var comp=ac.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=5;master.connect(comp);
+  // level: one gain after the compressor brings a whole night to about -18 LUFS; behind it a soft ceiling (straight up to 0.5, never above 0.66) for the rare pile-up of sounds
+  var lift=ac.createGain(),ceil=ac.createWaveShaper(),cv=new Float32Array(4097),ci,cx,ca;lift.gain.value=LIFT;
+  for(ci=0;ci<4097;ci++){cx=ci/2048-1;ca=Math.abs(cx);cv[ci]=ca<=0.5?cx:(cx<0?-1:1)*(0.5+0.16*tanh((ca-0.5)/0.16));}
+  ceil.curve=cv;ceil.oversample='4x';var lim=ac.createDynamicsCompressor();lim.threshold.value=-8;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=0.001;lim.release.value=0.12;
+  comp.connect(lift);lift.connect(lim);lim.connect(ceil);ceil.connect(dest);
+  var nb=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=nb.getChannelData(0),i;
+  for(i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  function noise(loop){var s=ac.createBufferSource();s.buffer=nb;s.loop=!!loop;return s;}
+  function T(at){return ac.currentTime+(at||0)+0.01;}
+  function env(g,t,a,peak,dur){g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(Math.max(peak,0.0002),t+a);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);}
+  // beds
+  var wind=noise(true),wf=ac.createBiquadFilter(),wg=ac.createGain();wf.type='bandpass';wf.frequency.value=420;wf.Q.value=0.6;wg.gain.value=0.035;
+  wind.connect(wf);wf.connect(wg);wg.connect(master);wind.start();
+  var lfo=ac.createOscillator(),lg=ac.createGain();lfo.frequency.value=0.09;lg.gain.value=170;lfo.connect(lg);lg.connect(wf.frequency);lfo.start();
+  var rain=noise(true),rf=ac.createBiquadFilter(),rg=ac.createGain();rf.type='highpass';rf.frequency.value=2600;rg.gain.value=0;
+  rain.connect(rf);rf.connect(rg);rg.connect(master);rain.start();
+  var dg=ac.createGain(),df=ac.createBiquadFilter();dg.gain.value=0;df.type='lowpass';df.frequency.value=420;df.connect(dg);dg.connect(master);
+  [[73.42,'sine',1],[110,'sine',0.7],[146.6,'triangle',0.22],[147.5,'triangle',0.2]].forEach(function(v){var os=ac.createOscillator(),g=ac.createGain();os.type=v[1];os.frequency.value=v[0];g.gain.value=v[2];os.connect(g);g.connect(df);os.start();});
+  o.master=master;
+  o.beds=function(w,r,dr){var t=ac.currentTime;wg.gain.setTargetAtTime(w,t,1.2);rg.gain.setTargetAtTime(r,t,1.5);dg.gain.setTargetAtTime(dr,t,2.5);};
+  o.pad=function(vol,hi,at){ // two soft paws
+    for(var k=0;k<2;k++){var s=noise(),f=ac.createBiquadFilter(),g=ac.createGain(),t=T(at)+k*0.11;f.type='lowpass';f.frequency.value=hi?520:260;
+      var f2=ac.createBiquadFilter(),g2=ac.createGain();f2.type='bandpass';f2.frequency.value=hi?1150:640;f2.Q.value=1.1;g2.gain.value=hi?PADHI:PADLO;   // the same paw, its part above 300 Hz, for small speakers
+      env(g,t,0.008,vol*(k?0.6:1),0.16);s.connect(f);f.connect(g);s.connect(f2);f2.connect(g2);g2.connect(g);g.connect(master);s.start(t,Math.random()*1.6,0.25);}
+  };
+  o.bell=function(freq,vol,at){
+    [[1,1,1.3],[2.76,0.45,0.7],[5.4,0.18,0.3]].forEach(function(p){var os=ac.createOscillator(),g=ac.createGain(),t=T(at);os.type='sine';os.frequency.value=freq*p[0];
+      env(g,t,0.004,vol*p[1],p[2]);os.connect(g);g.connect(master);os.start(t);os.stop(t+p[2]+0.05);});
+  };
+  o.growl=function(vol,at){var os=ac.createOscillator(),am=ac.createOscillator(),ag=ac.createGain(),f=ac.createBiquadFilter(),g=ac.createGain(),t=T(at);
+    os.type='sawtooth';os.frequency.setValueAtTime(74,t);os.frequency.exponentialRampToValueAtTime(52,t+0.5);
+    am.frequency.value=27;ag.gain.value=0.5;f.type='lowpass';f.frequency.value=480;
+    var vg=ac.createGain();vg.gain.value=0.5;am.connect(ag);ag.connect(vg.gain);os.connect(vg);vg.connect(f);f.connect(g);g.connect(master);
+    var f2=ac.createBiquadFilter(),g2=ac.createGain();f2.type='bandpass';f2.frequency.value=720;f2.Q.value=0.9;g2.gain.value=GROWLHI;vg.connect(f2);f2.connect(g2);g2.connect(g);   // its rasp above 300 Hz, for small speakers
+    env(g,t,0.05,vol,0.55);os.start(t);am.start(t);os.stop(t+0.6);am.stop(t+0.6);};
+  o.bleat=function(vol,at,pitch){var os=ac.createOscillator(),vb=ac.createOscillator(),vgn=ac.createGain(),f=ac.createBiquadFilter(),g=ac.createGain(),t=T(at),p=pitch||1;
+    os.type='sawtooth';os.frequency.setValueAtTime(500*p,t);os.frequency.linearRampToValueAtTime(430*p,t+0.42);
+    vb.frequency.value=11;vgn.gain.value=34;vb.connect(vgn);vgn.connect(os.frequency);
+    f.type='bandpass';f.frequency.value=1150;f.Q.value=2.2;os.connect(f);f.connect(g);g.connect(master);
+    g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.04);g.gain.setValueAtTime(vol,t+0.3);g.gain.exponentialRampToValueAtTime(0.0001,t+0.48);
+    os.start(t);vb.start(t);os.stop(t+0.5);vb.stop(t+0.5);};
+  o.thunder=function(vol,at,crack){if(crack)vol*=CRACK;var s=noise(),f=ac.createBiquadFilter(),g=ac.createGain(),t=T(at);f.type='lowpass';
+    f.frequency.setValueAtTime(crack?1500:260,t);f.frequency.exponentialRampToValueAtTime(70,t+2.8);
+    g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+(crack?0.02:0.5));g.gain.exponentialRampToValueAtTime(0.0001,t+3.8);
+    s.connect(f);f.connect(g);g.connect(master);s.loop=true;s.start(t);s.stop(t+4);
+    if(crack){var c=noise(),cf=ac.createBiquadFilter(),cg=ac.createGain();cf.type='highpass';cf.frequency.value=1400;env(cg,t,0.004,vol*0.7,0.12);c.connect(cf);cf.connect(cg);cg.connect(master);c.start(t,0.3,0.2);}};
+  o.hoot=function(vol,at){[[0,0.34,392],[0.52,0.2,392],[0.74,0.5,370]].forEach(function(n){var os=ac.createOscillator(),f=ac.createBiquadFilter(),g=ac.createGain(),t=T(at)+n[0];
+      os.type='sine';os.frequency.setValueAtTime(n[2],t);os.frequency.exponentialRampToValueAtTime(n[2]*0.93,t+n[1]);f.type='lowpass';f.frequency.value=900;
+      g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.05);g.gain.setValueAtTime(vol,t+n[1]*0.6);g.gain.exponentialRampToValueAtTime(0.0001,t+n[1]+0.08);
+      os.connect(f);f.connect(g);g.connect(master);os.start(t);os.stop(t+n[1]+0.12);});};
+  o.tick=function(freq,vol){var os=ac.createOscillator(),g=ac.createGain(),t=T(0);os.type='triangle';os.frequency.value=freq;env(g,t,0.002,vol,0.05);os.connect(g);g.connect(master);os.start(t);os.stop(t+0.07);};
+  o.cricket=function(vol){for(var k=0;k<3;k++){var os=ac.createOscillator(),g=ac.createGain(),t=T(k*0.07);os.frequency.value=4300+Math.random()*200;env(g,t,0.004,vol,0.035);os.connect(g);g.connect(master);os.start(t);os.stop(t+0.05);}};
+  o.bird=function(vol,at){var n=2+((Math.random()*3)|0),f0=2400+Math.random()*1800;for(var k=0;k<n;k++){var os=ac.createOscillator(),g=ac.createGain(),t=T(at)+k*0.13;
+      os.frequency.setValueAtTime(f0*(1+0.08*k),t);os.frequency.exponentialRampToValueAtTime(f0*(1.25+0.08*k),t+0.07);env(g,t,0.01,vol,0.1);os.connect(g);g.connect(master);os.start(t);os.stop(t+0.12);}};
+  return o;
+}
+var BELL=[587.33,698.46,783.99,880,1046.5,1174.66,1396.91,1567.98];
+var snd=null,actx=null,muted=false,asked=-1e9;
+function sounding(){return !!actx&&actx.state==='running';}
+// called from a press or a key: those the browser accepts. A wheel turn is not one of them.
+function initSound(){
+  if(actx&&actx.state==='running')return;
+  asked=performance.now();setTimeout(soundSign,500);
+  if(actx){if(!document.hidden)try{actx.resume();}catch(e){}soundSign();return;}
+  try{var AC=window.AudioContext||window.webkitAudioContext;if(!AC){$('mute').hidden=true;return;}actx=new AC();actx.onstatechange=soundSign;snd=makeSound(actx,actx.destination);if(actx.state!=='running')actx.resume();}catch(e){snd=null;}
+  soundSign();
+}
+// the sign tells the truth: a reader who has only turned the wheel hears nothing yet
+function soundSign(){var ask=!muted&&!sounding()&&performance.now()-asked>400,b=$('mute');b.textContent=muted?'sound off':ask?'press for sound':'sound on';b.classList.toggle('ask',ask);}
+function play(fn){if(!snd||muted||!sounding())return;try{fn(snd);}catch(e){}}   // not while the engine waits: what is written into it then would all sound at once later
+function setMute(m){muted=m;soundSign();if(snd)try{snd.master.gain.setTargetAtTime(m?0:0.9,actx.currentTime,0.05);}catch(e){}}
+
+/* ------------------------------------------------------------------ whispers: what you would hear from the lines you are not reading */
+var whispers=[];
+// what already stands in the row of words at that edge: the alarm line, and at the start the arrow
+function zones(up){
+  var z=[],r;
+  if(up&&alarmKey){r=chase.getBoundingClientRect();z.push([r.left-8,r.right+8]);}
+  if(!up&&cue.classList.contains('on')){r=cue.getBoundingClientRect();z.push([r.left-8,r.right+8]);}
+  return z;
+}
+function whisper(line,word,kind,id){
+  var y=sc.scrollTop,t=tops[line]-y,vh=innerHeight,off=!seen[line],above=off&&t+(ct[line]+cb[line])/2<(TOPS+vh-BOTS)/2,below=off&&!above;   // a line that is not seen is either above the window or below it
+  if(blind)return;
+  var dist=above?-(t+LH)/vh:below?(t-vh)/vh:0;           // in screens
+  var near=1/(1+Math.max(0,dist)*0.7);
+  if(kind==='w')play(function(s){s.pad(0.7*near,above);});
+  else if(kind==='l')play(function(s){s.bell(BELL[(id||0)%BELL.length]*(above?1:0.5),0.11*near+0.02);});
+  else if(kind==='h')play(function(s){var f=BELL[(S.inFold-1+BELL.length)%BELL.length];s.bell(f,0.16);s.bell(f*1.5,0.1,0.12);s.bell(f*2,0.07,0.24);});
+  else if(kind==='b')play(function(s){s.bleat(0.2*near+0.04,0,1.08);});
+  else if(kind==='m')play(function(s){s.bleat(0.06*near+0.02,0,1.2+((id||0)%3)*0.06);});
+  else if(kind==='g')play(function(s){s.bleat(0.1*near+0.03,0,0.8);s.growl(0.2*near,0.3);});
+  else if(kind==='d')play(function(s){s.bleat(0.16*near+0.04,0,1.22);});
+  else if(kind==='o')play(function(s){s.hoot(0.1*near+0.03);});
+  var cnt=kind==='h'||kind==='d';   // the row of the count: lambs home, and a lamb that a wolf has dropped
+  if((above||below)&&kind!=='l'&&!cnt)S.quiet=0;   // something off the screen has just asked to be looked at
+  if(!above&&!below)return;
+  if(cnt&&below){above=true;below=false;}   // the count has one place, its own row at the top, also when the fold is below the window (a low window that has not been scrolled past the cover)
+  var live=0,k3;for(k3=0;k3<whispers.length;k3++)if(whispers[k3].up===above&&!whispers[k3].row)live++;
+  if((kind==='l'||kind==='m')&&live>=Math.max(2,Math.floor(innerWidth*0.7/110)))return;   // the bell is still heard; the edge stays readable
+  if(cnt)for(k3=whispers.length-1;k3>=0;k3--)if(whispers[k3].row){whispers[k3].e.remove();whispers.splice(k3,1);}   // one count at a time: the newer number takes the place of the older
+  // a lamb that is gone: one note at each edge. It says where the lamb was taken; a second loss at the same edge makes it a number
+  var gn=1;if(kind==='g')for(k3=whispers.length-1;k3>=0;k3--)if(whispers[k3].k==='g'&&whispers[k3].up===above){gn+=whispers[k3].n;whispers[k3].e.remove();whispers.splice(k3,1);}
+  var e=document.createElement('span');e.textContent=kind==='g'&&gn>1?NUM[Math.min(gn,7)].toLowerCase()+' lambs are gone':word;
+  e.style.color=kind==='w'?'#ff6a55':(kind==='g'?'rgba(214,220,255,.6)':(kind==='b'?'#ffd9a0':(kind==='o'?'#bcd0ff':'#ffefb8')));
+  e.style.fontSize=(cnt?1.05:0.8+0.3*near).toFixed(2)+'em';
+  (above?eu:ed).appendChild(e);
+  if(kind==='g'&&gn===1&&e.offsetWidth>innerWidth-24)e.textContent='a lamb is gone';   // no room for the place
+  // a free place in its row: never on another word, never on the alarm line. The count of lambs home has the row above, beside the sound button.
+  var vw=innerWidth,wd=e.offsetWidth,row=cnt?1:0,lo=wd/2+10,hi=Math.max(lo,(row?$('mute').getBoundingClientRect().left-8:vw-10)-wd/2),cx=lo,q,k2,o,best=-1e9,gap,c,Z=row?[]:zones(above),cs=[];
+  for(q=0;q<7;q++)cs.push(vw*(0.12+((line*37+(whispers.length+q)*13)%52)/100));
+  for(q=0;q<Z.length;q++){cs.push(Z[q][0]-wd/2-2);cs.push(Z[q][1]+wd/2+2);}
+  cs.push(lo);cs.push(hi);
+  var soft=function(o){return o.k==='l'||o.k==='m'||o.k==='o';},push=false;
+  function room(c,zs){var g=1e9;for(k2=0;k2<whispers.length;k2++){o=whispers[k2];if(o.up!==above||o.row!==row||(push&&soft(o)))continue;g=Math.min(g,Math.abs(o.x-c)-(o.w+wd)/2);}
+    for(k2=0;k2<zs.length;k2++)if(c+wd/2>zs[k2][0]&&c-wd/2<zs[k2][1])g=Math.min(g,-1);return g;}
+  for(q=0;q<cs.length;q++){c=Math.min(hi,Math.max(lo,cs[q]));gap=room(c,Z);if(gap>best){best=gap;cx=c;}if(gap>=12)break;}
+  if(best<4&&(kind==='w'||kind==='b')){   // a step or a cry takes the place of a bell or the owl
+    push=true;best=-1e9;for(q=0;q<cs.length;q++){c=Math.min(hi,Math.max(lo,cs[q]));gap=room(c,Z);if(gap>best){best=gap;cx=c;}if(gap>=12)break;}
+    if(best>=4)for(k2=whispers.length-1;k2>=0;k2--){o=whispers[k2];if(o.up===above&&o.row===row&&soft(o)&&Math.abs(o.x-cx)-(o.w+wd)/2<4){o.e.remove();whispers.splice(k2,1);}}
+    push=false;
+  }
+  if(best<4){
+    if(kind!=='g'){e.remove();return;}                   // no room: it is still heard
+    // "a lamb is gone" is always shown: it takes the place of whatever stands there, unless it would cover a chase (see stepAlarm)
+    if(!above&&cue.classList.contains('on')){S.scrolled=true;cue.classList.remove('on');}
+    best=-1e9;for(q=0;q<cs.length;q++){c=Math.min(hi,Math.max(lo,cs[q]));gap=room(c,[]);if(gap>best){best=gap;cx=c;}}
+    for(k2=whispers.length-1;k2>=0;k2--){o=whispers[k2];if(o.up===above&&o.row===row&&Math.abs(o.x-cx)-(o.w+wd)/2<4){o.e.remove();whispers.splice(k2,1);}}
+  }
+  if(row)e.className='r2';else if(kind==='g')e.className='loss';
+  e.style.left=(cx-wd/2).toFixed(0)+'px';
+  whispers.push({e:e,t:0,x:cx,w:wd,row:row,k:kind,n:gn,a:cnt||kind==='g'?0.95:0.5+0.5*near,up:above,life:cnt?4.5:(kind==='g'||kind==='o')?3.2:2.0,hold:kind==='g',y0:y});   // hold: a loss stays written until the page has moved
+  if(whispers.length>14){var w0=whispers.shift();w0.e.remove();}
+}
+var chase=$('chase'),alarmKey='',gateDone=false;   // gateDone: this reader has once scrolled a read wolf out of sight and had the lamb dropped (kept for good in 'unread.gate')
+function gateOff(){if(!gateDone){gateDone=true;store('unread.gate',1);}}
+function stepAlarm(){
+  // One phrase for each wolf that has a lamb and has not been read, the nearest first: "a wolf has a lamb [arrow] 3 lines up · another [arrow] 14 lines down".
+  // A wolf that has been read and is still in the window is not in the sign (its own line says what to do); the others are then "another".
+  var up=0,dn=0,here=0,held=0,items=[],y=sc.scrollTop,k,w,i,t;
+  if(mode==='play'&&!blind){
+    for(k=0;k<S.wolves.length;k++){
+      w=S.wolves[k];if(w.carry==null)continue;i=w.line;
+      if(!seen[i])S.quiet=0;   // same owl clock as before
+      if(w.saw){held++;continue;}       // already read: looking away will free the lamb
+      // Scroll until ALL the words clear the fade (the same bounds as look).
+      t=tops[i]-y;
+      var above=TOPS+FADE-(t+ct[i]),below=t+cb[i]-(innerHeight-BOTS-FADE);
+      var part=seen[i];   // some of its words can still be seen, dim, under the edge: then it is not a line away
+      if(above>0){up++;items.push({u:1,d:part?0:Math.ceil(above/LH)});}
+      else if(below>0){dn++;items.push({u:0,d:part?0:Math.ceil(below/LH),far:tops[0]-y-(innerHeight-BOTS)>LH});}   // far: a title page lies between, which has no lines to count
+      else{here++;items.push({h:1,d:-1});}
+    }
+  }
+  // Until the reader has done it once: while a wolf that has been read stands there with its lamb, the sign says what frees the lamb.
+  var gate=held>0&&!gateDone;
+  if(!items.length&&!gate&&!alarmKey)return;
+  items.sort(function(p,q){return p.d-q.d;});
+  var key=items.length||gate?(gate?'G/':'')+items.map(function(o){return (o.h?'h':o.u?'u':'d')+(o.far?'f':o.d);}).join('/')+'/'+held+'/'+innerWidth:'';
+  if(key!==alarmKey){
+    alarmKey=key;
+    // The sign is one row and its letters are never smaller than 13 px. When all the wolves do not fit like that, the later ones are written short
+    // ("· another [arrow] 14"), then only the two nearest are named and the rest counted ("· one more"), then only the nearest; in a very narrow
+    // window the count goes too.
+    var G=false,cur,sign=function(show,brief,bare){
+      var html=G?'<i id="gate">Now scroll it out of sight.</i>':'',gu=0,gd=0,o,j,rest=items.length-show;cur=[show,brief,bare];
+      for(j=0;j<show;j++){o=items[j];
+        html+=j?'<i class="more">· another</i>':'<i id="who">'+(G?'· ':'')+(held?'another':'a')+' <b>wolf</b> has a lamb</i>';
+        if(o.h)html+='<i class="here">· here</i>';
+        else html+='<span'+(o.u?(gu++?'':' id="au"'):(gd++?'':' id="ad"'))+'><strong>'+(o.u?'↑':'↓')+'</strong>'+(o.d===0?'at the edge':o.far?'down the page':brief&&j?o.d:o.d+(o.d===1?' line ':' lines ')+(o.u?'up':'down'))+'</span>';
+      }
+      if(rest>0&&!bare)html+='<i class="rest">· '+NUM[Math.min(rest,7)].toLowerCase()+' more</i>';
+      chase.innerHTML=html;return chase.getBoundingClientRect().width;
+    };
+    chase.classList.toggle('on',!!items.length||gate);
+    chase.style.fontSize='';
+    if(items.length||gate){
+      var room=chase.parentNode.clientWidth-12,least=Math.min(1,13/(parseFloat(getComputedStyle(chase).fontSize)||16)),nI=items.length,width,
+        tries=[[nI,1],[2,0],[2,1],[1,0],[1,0,1]],ti=0;
+      width=sign(nI);
+      while(width*least>room&&ti<tries.length){var tr=tries[ti++];if(tr[0]<nI||(tr[1]&&nI>1))width=sign(Math.min(nI,tr[0]),tr[1],tr[2]);}
+      if(gate){
+        // The instruction goes in front of the wolves as they were written before. Letters do not always shrink in proportion (some browsers set
+        // them on whole pixels), so the row is measured again at the size it will have. Where the two do not fit in one row, the wolves stay.
+        var was=cur,f=1,real,n;G=true;real=sign(was[0],was[1],was[2]);
+        for(n=0;n<4&&real>room;n++){f=Math.floor(f*room/real*1000)/1000;if(f<least)break;chase.style.fontSize=f+'em';real=chase.getBoundingClientRect().width;}
+        if(real>room&&nI){G=false;chase.style.fontSize='';width=sign(was[0],was[1],was[2]);}
+        else{width=0;if(real>room)chase.style.fontSize=least+'em';}
+      }
+      if(width>room)chase.style.fontSize=(Math.ceil(Math.max(least,room/width)*1000)/1000)+'em';
+    }else chase.innerHTML='';
+  }
+  if(!alarmKey)return;
+  if(cue.classList.contains('on')){S.scrolled=true;cue.classList.remove('on');}
+  // Steps and bells make room. A loss can still be read in the other strip.
+  if(!whispers.length)return;
+  var r=chase.getBoundingClientRect(),o,moved=[];
+  for(k=whispers.length-1;k>=0;k--){
+    o=whispers[k];if(!o.up||o.row||o.x+o.w/2<=r.left-8||o.x-o.w/2>=r.right+8)continue;
+    if(o.k==='g'){o.up=false;ed.appendChild(o.e);moved.push(o);}
+    else{o.e.remove();whispers.splice(k,1);}
+  }
+  moved.forEach(function(loss){
+    for(var j=whispers.length-1;j>=0;j--){var other=whispers[j];
+      if(!other.up&&other!==loss&&Math.abs(loss.x-other.x)<(loss.w+other.w)/2+4){other.e.remove();whispers.splice(j,1);}}
+  });
+}
+function stepWhispers(dt){
+  for(var k=whispers.length-1;k>=0;k--){var w=whispers[k];w.t+=dt;
+    if(w.hold){if(Math.abs(sc.scrollTop-w.y0)>=LH*0.5)w.hold=false;else w.t=Math.min(w.t,w.life*0.12);}   // what was lost while the page stood still is still written there when the reader comes back
+    var f=w.t/w.life;
+    if(f>=1){w.e.remove();whispers.splice(k,1);continue;}
+    w.e.style.opacity=(w.a*(f<0.12?f/0.12:1-(f-0.12)/0.88)).toFixed(3);
+    }
+}
+
+/* ------------------------------------------------------------------ the rule: a thing may only step from an unread line to an unread line */
+// May something step onto this line now? Not onto a line any part of whose box is in the window. The fold (line 0) is not stepped onto, its sentence only changes its number: there its words decide.
+function shut(i){return i===0?seen[0]:near[i];}
+function spawnWolf(line){
+  if(line<1||line>lastLine()||near[line]||wolfAt(line)||lambAt(line))return null;
+  var w={id:S.nid++,line:line,t:1.2,flee:0,carry:null,sawT:0,saw:false,leave:false,blocked:0};
+  S.wolves.push(w);dirty[line]=true;return w;
+}
+function removeWolf(w){var k=S.wolves.indexOf(w);if(k>=0)S.wolves.splice(k,1);dirty[w.line]=true;}
+function spot(line,cls){var b=els[line].querySelector(cls);if(b){b.classList.remove('spot');void b.offsetWidth;b.classList.add('spot');}}
+// a sound made on a line that is being read is written beside it for a moment (the prose itself still does not change)
+function say(line,word,col){
+  var el=els[line],e=document.createElement('span'),k,j,r,rg,rows=[],box,sw,sh,fs,ok=null;
+  e.className='say';e.textContent=word;e.style.color=col;e.addEventListener('animationend',function(){e.remove();});el.appendChild(e);
+  box=el.getBoundingClientRect();sw=e.offsetWidth;sh=e.offsetHeight;fs=parseFloat(getComputedStyle(el).fontSize)||20;
+  try{var sp=el.querySelectorAll('.pl,.cr');for(k=0;k<sp.length;k++){rg=document.createRange();rg.selectNodeContents(sp[k]);var cr=rg.getClientRects();
+    for(j=0;j<cr.length;j++){r=cr[j];if(r.width<1)continue;var hit=null;for(var m=0;m<rows.length;m++)if(Math.abs((rows[m].t+rows[m].b)/2-(r.top+r.bottom)/2)<r.height*0.5)hit=rows[m];
+      if(hit){hit.r=Math.max(hit.r,r.right);hit.t=Math.min(hit.t,r.top);hit.b=Math.max(hit.b,r.bottom);}else rows.push({t:r.top,b:r.bottom,r:r.right});}}}catch(x){rows=[];}
+  for(k=rows.length-1;k>=0&&!ok;k--)if(box.right-fs*0.3-sw-fs*0.5>=rows[k].r)ok=rows[k];
+  if(!ok){e.remove();return;}
+  e.style.top=((ok.t+ok.b)/2-sh/2-box.top).toFixed(1)+'px';
+}
+function nearestTarget(w){
+  var best=-1,bd=1e9,k,d;
+  // a wolf goes for the nearest lamb that nobody is reading; only when every lamb out is being read does it wait beside one
+  var pass,any=0;for(pass=0;pass<2&&!any;pass++)for(k=0;k<S.lambs.length;k++){if(S.lambs[k].safe||(!pass&&seen[S.lambs[k].line]))continue;any=1;d=Math.abs(S.lambs[k].line-w.line);if(d<bd){bd=d;best=S.lambs[k].line;}}
+  if(S.phase===1&&S.inFold>0&&w.line<bd)best=0;
+  return best;
+}
+// a glimpse in passing does not use these sentences up: only a wolf that was really read (the page at rest) moves the lesson on
+function firstWolf(w,L){
+  var F=S.fw,k,alive=false;if(F.st>1)return;
+  if(F.st===0){F.st=1;F.id=w.id;F.line=L;for(k=0;k<S.wolves.length;k++)dirty[S.wolves[k].line]=true;return;}
+  for(k=0;k<S.wolves.length;k++)if(S.wolves[k].id===F.id)alive=true;
+  if(w.id===F.id){if(L!==F.line)F.st=2;}else if(!alive){F.id=w.id;F.line=L;}
+}
+// the first free line beyond the other edge of the window (-1: none)
+function otherEdge(L){var d=tops[L]<sc.scrollTop?1:-1,i,last=lastLine(),n=0;
+  for(i=L+d;i>=1&&i<=last;i+=d){if(near[i])continue;if(!wolfAt(i)&&!lambAt(i))return i;if(++n>=3)break;}return -1;}
+function lesson(w){w.cd=0;if(!S.les){S.les=1;w.pat=1;w.pw=0;}}
+function stepWolves(dt){
+  var ws=S.wolves.slice(),last=lastLine();
+  for(var n=0;n<ws.length;n++){
+    var w=ws[n],L=w.line;
+    if(w.saw&&seen[L])w.hd=(w.hd||0)+dt;else w.hd=0;if(w.hd>S.held)S.held=w.hd;
+    // A wolf is read when its line has been read: see reading(). The same for a wolf with a lamb; what reading has done to it stands in its line from that moment.
+    if(lit[L]&&!w.saw){w.saw=true;S.sight++;spot(L,'b.w');firstWolf(w,L);els[L].classList.add('st');
+        play(function(s){s.growl(0.34);});if(w.carry!=null)play(function(s){s.bleat(0.2,0.15);});say(L,w.carry!=null?'baa!':'grr',w.carry!=null?'#ffd9a0':'#ff8a75');}
+    if(seen[L]){if(w.carry!=null&&!w.saw)w.gl=1;continue;}   // gl: its line has been in the window with the lamb and was not read
+    if(w.saw){ // it was read; now that nobody is reading, it lets go and backs off
+      w.saw=false;w.blocked=0;w.t=0.2;dirty[L]=true;
+      if(w.carry!=null){
+        S.lambs.push({id:w.carry,line:L,t:1.8,st:'dropped',sawT:0,saw:false,moved:0,safe:1});w.carry=null;S.caught=(S.caught||0)+1;gateOff();   // safe: a lamb that a read wolf has dropped is not taken again, and it runs
+        if(w.pat||w.wo){w.pat=0;w.wo=0;S.les=2;S.lesT=S.t;}
+        if(w.from>0&&S.wool[w.from]){delete S.wool[w.from];dirty[w.from]=true;}   // the tuft of wool was only a fright
+        whisper(L,'a wolf has dropped a lamb','d');
+        var moved=false;for(var j=1;j<=3&&!moved;j++){var q=L+j;if(q<=last&&!near[q]&&!wolfAt(q)&&!lambAt(q)){w.line=q;dirty[q]=true;moved=true;}}
+        if(!moved){removeWolf(w);continue;}
+        w.fd=1;
+      }else{var tg=nearestTarget(w);w.fd=(tg>=0&&tg>w.line)?-1:1;}
+      w.flee=6;w.gone=S.phase===2;continue;
+    }
+    // The first wolf that takes a lamb does not make off with it. It brings it to the edge of the window and stands there, one line out of sight, and when
+    // nobody has come for five seconds it goes round to the other edge. In the dry evening it waits like that until it is read, however often it is rushed past,
+    // and no other wolf takes a lamb meanwhile: nothing is lost for good before a wolf has been read with a lamb. (If the storm comes first, the lamb is out
+    // with the others, and the first wolf of the night waits once more; but at night only until it is rushed past, or for twenty seconds at the edge.)
+    // Its patience is for a page that moves. When the page has not moved at all for forty seconds in the evening (twenty at night), nobody is coming:
+    // it walks on with the lamb like any other wolf, and the lamb can be lost. (wo: walked off; when that lamb is gone or freed the next taker waits again.)
+    if(w.pat&&rest>(S.phase===2?STOOD:STOODE)){w.pat=0;w.cs=0;if(S.phase===2)S.les=2;else{S.les=3;w.wo=1;}}
+    if(w.pat&&w.gl){if(S.phase===2){w.pat=0;w.cs=0;S.les=2;}else w.gl=0;}
+    w.t-=dt;if(w.t>0)continue;
+    var dir,per,target=-1;
+    if(w.carry!=null){dir=w.pat?(tops[L]>sc.scrollTop?-1:1):(w.cd||1);per=1.0;}
+    else if(w.leave){dir=1;per=0.3;}
+    else if(w.flee>0){dir=w.fd||1;per=0.3;}
+    else{target=nearestTarget(w);if(target<0){w.leave=true;w.t=0.4;dirty[L]=true;continue;}dir=target<L?-1:1;per=S.phase===1?2.0:0.9;}
+    var to=L+dir;
+    if(S.phase===2&&S.unr>HASTE&&!(w.flee>0)&&!w.leave)per*=0.33;   // nobody is reading
+    // fourteen unread lines with a lamb in its mouth in the evening, thirty in the night, and the lamb is gone; the wolf then comes back for another
+    if(w.pat&&(to>last||to<1)){w.t=0.5;w.pb=(w.pb||0)+1;if(w.pb%7===0)whisper(L,'baa!','b');continue;}
+    // (at the foot of the page it turns round and carries the lamb back up for the rest of that count: every lamb can be fetched for as long, wherever it
+    // was taken, and none is dropped where the window cannot get below it)
+    if(w.carry!=null&&!w.pat&&to>last&&(w.cs||0)<(S.phase===2?30:14)){w.cd=-1;w.t=per;continue;}
+    if(w.carry!=null&&!w.pat&&(to>last||to<1||(w.cs||0)>=(S.phase===2?30:14))){
+      var fr=w.from==null?L:w.from;S.lost++;S.lostAt.push(fr);if(w.wo){w.wo=0;if(S.les===3)S.les=0;}
+      S.gone.push({from:fr,at:L,off:to>last?1:0,tn:w.cd===-1?1:0,gl:w.gl?1:0,rd:readerLine(),still:Math.round(rest)});   // for the morning: where it was taken, how far it got, and what the reader was doing
+      if(fr>0){delete S.wool[fr];S.bell[fr]=1;dirty[fr]=true;}
+      whisper(L,'a lamb is gone from '+PLACES[fr][0],'g');if(to>last){removeWolf(w);continue;}w.carry=null;w.cs=0;w.t=2.5;dirty[L]=true;continue;}
+    if(to>last){
+      if(w.leave){removeWolf(w);continue;}
+      w.flee=0;w.t=1.6;dirty[L]=true;continue;
+    }
+    // two that meet in the unread lines pass each other instead of standing nose to nose until morning
+    var hop=0,ow,ol;
+    while(hop<6&&to>0&&to<=last&&!near[to]){ow=wolfAt(to);ol=lambAt(to);
+      if(ow||(ol&&(w.flee>0||w.leave||w.carry!=null||ol.safe))){to+=dir;hop++;}else break;}
+    if(hop&&to>last){w.t=0.3;continue;}
+    // a wolf that is held up beside the window walks up and down there, so that it is heard: a step back, a step forward again
+    var bk=L-dir;if(shut(to)&&w.carry==null&&!(w.flee>0)&&!w.leave&&bk>=1&&bk<=last&&!near[bk]&&!wolfAt(bk)&&!lambAt(bk)){w.pc=(w.pc||0)+1;dirty[L]=true;dirty[bk]=true;w.line=bk;whisper(bk,'pad','w');w.t=Math.min(6,1.4+w.pc*0.5);continue;}
+    if(shut(to)){w.t=0.25;
+      if(w.pat){w.pw=(w.pw||0)+0.25;var oe;
+        if(w.pw>=PATIENCE&&S.phase===2){w.pat=0;w.cs=0;S.les=2;}
+        else if(Math.round(w.pw*4)%20===0&&(oe=otherEdge(L))>0){dirty[L]=true;dirty[oe]=true;w.line=oe;whisper(oe,'baa!','b');}
+        else if(Math.round(w.pw*4)%12===2)whisper(L,'baa!','b');}   // standing at the edge of the window with the lamb, to be heard and found
+      else if(w.carry!=null){w.bl=(w.bl||0)+0.25;if(w.bl>=1){w.bl-=1;w.cs=(w.cs||0)+1;}}   // held up beside what is being read, the count of unread lines goes on: nobody is reading the wolf
+      if(w.flee>0){w.blocked+=0.25;if(w.blocked>2){if(w.gone){removeWolf(w);continue;}w.flee=0;dirty[L]=true;}}continue;}
+    if(to===0){
+      if(w.carry!=null)w.t=0.5;
+      else if(w.flee>0){if(w.gone){removeWolf(w);continue;}w.flee=0;w.t=3.5;dirty[L]=true;}
+      else if(S.phase===1&&S.inFold>0&&!seen[0]&&S.les!==1&&S.les!==3){S.inFold--;w.carry=S.nid++;w.from=0;w.cs=0;w.gl=0;lesson(w);dirty[0]=true;dirty[L]=true;whisper(0,'baa!','b');w.t=0.7;}
+      else w.t=0.5;
+      continue;
+    }
+    var lm=lambAt(to);
+    if(lm){
+      if(w.flee>0||w.leave||w.carry!=null||lm.safe){w.t=0.3;if(w.gone)removeWolf(w);continue;}
+      S.lambs.splice(S.lambs.indexOf(lm),1);w.carry=lm.id;w.from=to;w.cs=0;w.gl=0;lesson(w);S.wool[to]=1;
+      dirty[L]=true;dirty[to]=true;w.line=to;whisper(to,'baa!','b');w.t=0.9;continue;
+    }
+    if(wolfAt(to)){w.t=0.35;if(w.gone){removeWolf(w);}continue;}
+    dirty[L]=true;dirty[to]=true;w.line=to;
+    if(w.flee>0){w.flee--;if(w.flee%2===0)whisper(to,'pad','w');if(w.flee===0){if(w.gone){removeWolf(w);continue;}w.t=3.5;}else w.t=per;}
+    else if(w.carry!=null){w.pn=(w.pn||0)+1;if(!w.pat)w.cs=(w.cs||0)+1+hop;if(w.pn%3===0)whisper(to,'baa!','b');else whisper(to,'pad','w');w.t=per;}
+    else{if(!w.leave||Math.random()<0.25)whisper(to,'pad','w');w.t=per;}
+  }
+}
+function stepLambs(dt){
+  var ls=S.lambs.slice();
+  for(var n=0;n<ls.length;n++){
+    var l=ls[n],L=l.line;
+    if(lit[L]){l.sawT+=dt;if(l.sawT>0.4&&!S.hr)S.hr=true;if(!l.saw){l.saw=true;spot(L,'b.l');if(Math.random()<0.45)play(function(s){s.bleat(0.07,0,1.15+Math.random()*0.15);});}}
+    else l.sawT=0;
+    if(seen[L]){l.shy=1;if(lit[L])l.rdn=1;continue;}
+    // A lamb that was read walks on at once when the reader looks away. One that the page only rushed past stands stiff with fright for a while, and its line says so.
+    if(l.shy){l.shy=0;if(!l.safe){if(l.rdn)l.t=Math.max(l.t,0.6);else{l.t=FRIGHT;if(!l.fr){l.fr=1;dirty[L]=true;}}}l.rdn=0;}
+    l.saw=false;
+    l.t-=dt;if(l.t>0)continue;
+    var to=L-1,hop=0,bw;
+    while(hop<4&&to>0&&!near[to]){bw=wolfAt(to);if(bw&&(bw.carry!=null||bw.flee>0||bw.leave)){to--;hop++;}else break;}   // a wolf with its mouth full, or one running away, is walked round
+    // a lamb that cannot come past the window says so now and then ("The others will not come in while you watch.")
+    if(shut(to)){l.t=0.25;l.hu=(l.hu||0)+0.25;if(l.hu>=4){l.hu=0;whisper(L,'baa','m',l.id);}continue;}
+    l.hu=0;
+    if(to===0){S.lambs.splice(S.lambs.indexOf(l),1);S.inFold++;dirty[L]=true;dirty[0]=true;whisper(0,'home \u00b7 '+NUM[S.inFold].toLowerCase()+' of seven','h');continue;}
+    if(wolfAt(to)||lambAt(to)){l.t=0.4;continue;}
+    dirty[L]=true;dirty[to]=true;l.line=to;l.moved=(l.moved||0)+1;l.fr=0;
+    if(l.st==='hint'&&l.moved>=1)l.st='hint2';else if(l.st==='hint2'&&l.moved>=4)l.st='walk';else if(l.st==='dropped')l.st='walk';
+    l.t=l.safe?0.7:1.5;whisper(to,'tink','l',l.id);
+  }
+}
+function stepLeft(dt){
+  for(var z=1;z<N1-1;z++){if(S.left[z]>=2)continue;
+    if(lit[z])S.rd[z]=(S.rd[z]||0)+dt;
+    else if(!seen[z]&&S.rd[z]>0.2){S.left[z]=(S.left[z]||0)+dt;if(S.left[z]>=2)dirty[z]=true;}}
+}
+function stepExtras(dt){
+  var h=S.hog,o=S.owl,to,k;
+  // the owl: nothing depends on it. When nothing off the screen has asked to be looked at for a while, it flies to a line
+  // nobody is reading and calls from there. (Going to look is a choice like any other: whatever you stop reading moves.)
+  S.quiet=(S.quiet||0)+dt;
+  var call=S.quiet>(o.q||8);
+  if(call&&!seen[o.line]&&!blind&&!seq){var P=S.phase===2?PERCH_WET:PERCH;to=P[(Math.random()*P.length)|0];
+    if(to!==o.line&&!near[to]&&!wolfAt(to)&&!lambAt(to)){dirty[o.line]=true;dirty[to]=true;o.line=to;o.t=13+Math.random()*9;o.q=8+Math.random()*4;whisper(to,'hoo','o');}}
+  if(S.phase!==1)return;
+  if(!seen[h.line]){h.t-=dt;if(h.t<=0){to=h.line+h.d;if(to<3||to>29){h.d=-h.d;h.t=3;}else if(near[to]){h.t=0.5;}else{dirty[h.line]=true;dirty[to]=true;h.line=to;h.t=6.5;}}}
+  if(!seen[o.line]){o.t-=dt;if(o.t<=0){to=PERCH[(Math.random()*PERCH.length)|0];if(to===o.line||near[to]){o.t=1;}else{dirty[o.line]=true;dirty[to]=true;o.line=to;o.t=13+Math.random()*9;}}}
+}
+function spawns(dt){
+  var last=lastLine(),k,ok;
+  // The lesson of the dry evening. Ten seconds in, as soon as the opening sentence is out of the window, a wolf takes a lamb out of it and stands with it on the
+  // first line above the window: the next scroll upward meets it. (How it waits there, and that nothing is lost by it: see stepWolves.)
+  // After the first screen the same thing happens at once, and it is the wolf of the first sentence that does it: as soon as that sentence is out of the window.
+  if(S.phase===1&&!S.les&&!S.staged&&(S.pro===1?!proSeen():S.t>10)&&S.inFold>0&&!seen[0]&&mode==='play'&&!seq)stage(0);   // once an evening; after that a wolf has to climb to the fold for a lamb
+  S.spawnCd-=dt;if(S.spawnCd>0)return;
+  if(S.phase===1){
+    var max=S.t>48?3:(S.t>20?2:1);
+    if(S.wolves.length<max&&spawnWolf(last))S.spawnCd=6;
+    return;
+  }
+  if(out()===0||S.t-S.tTurn<6)return;
+  var el=S.t-S.tTurn,want=(el<25?2:3)+Math.min(2,S.lost-(S.lostE||0));   // a wolf that got clean away with a lamb comes back, and not alone: up to two more
+
+  var act=0;for(k=0;k<S.wolves.length;k++)if(!(S.wolves[k].hd>10))act++;   // a wolf that has been read and kept in view for ten seconds is no longer counted: holding two wolves does not keep the third away
+  if(act>=want)return;
+  var y=sc.scrollTop,vh=innerHeight,ahead=[],behind=[],low=0,i,d;
+  for(k=0;k<S.lambs.length;k++)low=Math.max(low,S.lambs[k].line);
+  for(i=2;i<=last;i++){
+    if(near[i]||wolfAt(i)||lambAt(i))continue;
+    if(tops[i]+LH>y-LH*2&&tops[i]<y+vh+LH*2)continue;      // never right next to what is being read
+    ok=true;for(k=0;k<S.lambs.length;k++){d=Math.abs(S.lambs[k].line-i);if(d<3)ok=false;}
+    if(!ok)continue;
+    (i<low?ahead:behind).push(i);
+  }
+  var pool=(Math.random()<0.55&&ahead.length)?ahead:(behind.length?behind:ahead);
+  if(pool.length&&spawnWolf(pool[(Math.random()*pool.length)|0]))S.spawnCd=4;else S.spawnCd=1;
+}
+
+/* ------------------------------------------------------------------ the turn, and the morning */
+function doTurn(){
+  var k,i,nOut=S.inFold+S.lambs.length+carried(),ids=[];
+  for(k=0;k<nOut;k++)ids.push(k);
+  S.owl.line=27;
+  if(S.pro===1)S.pro=3;S.phase=2;S.tTurn=S.t;S.lostE=S.lost;S.ext=true;S.inFold=0;S.wolves=[];S.lambs=[];S.wool={};S.spawnCd=5;S.les=0;   // the first wolf of the night that takes a lamb waits with it too, but not for long (see stepWolves)
+ 
+  applyExt();measure();
+  // one lamb goes where the reader is looking, so the first thing read explains the rest
+  var y=sc.scrollTop,vh=innerHeight,mid=y+vh*0.5,hint=3,bd=1e9;
+  for(i=2;i<N-2;i++){var c=tops[i]+LH/2,t=tops[i]-y;if(t+ct[i]<TOPS+FADE+vh*0.04||t+cb[i]>vh-BOTS-FADE-vh*0.02)continue;if(Math.abs(c-mid)<bd){bd=Math.abs(c-mid);hint=i;}}
+  var spots=[21,26,16,31,11,36,6,40,23,13],used={},placed=0;used[hint]=1;
+  if(nOut>0){S.lambs.push({id:ids[0],line:hint,t:2.4,st:'hint',sawT:0,saw:false,moved:0});placed=1;}
+  for(k=0;k<spots.length&&placed<nOut;k++){var s=spots[k];if(used[s]||used[s-1]||used[s+1])continue;used[s]=1;
+    S.lambs.push({id:ids[placed],line:s,t:2+placed*0.4,st:placed%3===1?'hint2':'walk',sawT:0,saw:false,moved:0});placed++;}
+  for(i=0;i<N;i++)dirty[i]=true;
+  render(true);
+}
+// The morning says which lamb was lost where, how far the wolf got with it, and what the reader was doing meanwhile.
+function goneLine(g,one){
+  // (a wolf turns at the foot of the page and carries the lamb back up, and one that is held up beside the window does not get anywhere: "down to" only when it is true)
+  var t='A wolf took '+(one?'it':'one')+' '+(g.from===0?'from the fold itself':(PLACES[g.from][2]||('at '+PLACES[g.from][0])))+' and '+(g.off?'carried it off the bottom of the page':g.at===g.from?'got away with it':'carried it '+(g.at>g.from?'down to ':g.tn?'back up to ':'up to ')+PLACES[g.at][0])+'. ';
+  var rd=g.rd<0?'the title':PLACES[g.rd][0];
+  if(g.gl)t+='Its line crossed your window on the way, too fast to be read.';
+  else if(g.still>=6)t+='The page had not moved from '+rd+' all that time.';
+  else t+='You were at '+rd+', reading something else.';
+  return t;
+}
+// four lambs or more: the places in one sentence, and how often each kind of lapse let a wolf through
+function goneMany(G){
+  var pl=[],cn=[],n=[0,0,0],k,g,r,ph,ix;
+  for(k=0;k<G.length;k++){g=G[k];ph=g.from===0?'from the fold itself':(PLACES[g.from][2]||('at '+PLACES[g.from][0]));ix=pl.indexOf(ph);if(ix<0){pl.push(ph);cn.push(1);}else cn[ix]++;n[g.gl?0:g.still>=6?1:2]++;}
+  for(k=0;k<pl.length;k++)if(cn[k]>1&&pl.length>1)pl[k]=(cn[k]===2?'twice':NUM[cn[k]].toLowerCase()+' times')+' '+pl[k];   // each place is named once
+  r=pl.length>1?'Wolves took them '+pl.slice(0,-1).join(', ')+' and '+pl[pl.length-1]+'.':'Wolves took them all '+pl[0]+'.';
+  function c(x){return x===G.length?'All':NUM[x];}
+  if(n[0])r+=' '+c(n[0])+' of those wolves crossed your window on the way, too fast to be read.';
+  if(n[1])r+=' '+c(n[1])+' got away while the page had not moved at all.';
+  if(n[2])r+=' '+c(n[2])+' got away while you were reading somewhere else.';
+  return r;
+}
+function finalHTML(){
+  var h=S.inFold,lost=S.lost,o=FLOCK-h-lost,a,P=['<p class="m">The fold, at the top of the hill. Morning.</p>'],k;
+  if(h===FLOCK)a='Seven '+TLS+' are asleep in this sentence. You did not see any of them come in.';
+  else if(h===0)a='There are no '+TLS+' in this sentence.';
+  else a=NUM[h]+' '+(h===1?TL+' is':TLS+' are')+' asleep in this sentence. You did not see '+(h===1?'it':'them')+' come in.';
+  P.push('<p>'+a+'</p>');
+  if(o>0)P.push('<p class="q">'+NUM[o]+' '+(o===1?'is':'are')+' still out on the hill, standing exactly where you last looked.</p>');
+  if(lost>0){
+    P.push('<p class="q">'+NUM[lost]+' '+(lost===1?'is':'are')+' not in any sentence now.'+(lost===1&&S.gone.length===1?' '+goneLine(S.gone[0],true):'')+'</p>');
+    if(lost>3)P.push('<p class="q">'+goneMany(S.gone)+'</p>');
+    else if(lost>1)for(k=0;k<S.gone.length;k++)P.push('<p class="q">'+goneLine(S.gone[k],false)+'</p>');
+  }
+  var cg=S.caught||0;
+  if(cg===1)P.push('<p class="q">One wolf was read while it had a '+TL+' in its mouth. It dropped the '+TL+' when you looked away.</p>');
+  else if(cg>1)P.push('<p class="q">'+(cg<8?NUM[cg]:cg<13?['Eight','Nine','Ten','Eleven','Twelve'][cg-8]:'Many')+' wolves were read while they had a '+TL+' in their mouths. Each dropped its '+TL+' when you looked away.</p>');
+  else if(lost>0)P.push('<p class="q">No wolf was read while it had a '+TL+' in its mouth. A wolf that is read stops, and drops the '+TL+' when you look away.</p>');
+  if((S.unT||0)>=15&&lost>0)P.push('<p class="q">For '+(S.unT<0.35*(S.t-S.tTurn)?'part':S.unT<0.7*(S.t-S.tTurn)?'half':'most')+' of the night the page went by and no line on it was read. Wolves are three times as quick when nothing is read.</p>');
+  P.push('<p class="q">The wolves have gone back to the bottom of the page.</p>');
+  // one sentence after another, all of them there within about seven seconds
+  var step=Math.min(1.4,5.6/Math.max(1,P.length-2)),p='';
+  for(k=0;k<P.length;k++)p+=k<2?P[k].replace('<p','<p style="transition-delay:'+k+'s"'):P[k].replace('<p','<p style="transition-delay:'+(1+step*(k-1)).toFixed(2)+'s"');
+  p+='<div class="fin">The end.</div><button id="again" type="button">Read it again</button>';
+  p+='<small>Unread. Words, code, sky and sound were all made by AI (Claude and Codex).</small>';
+  return p;
+}
+function showEnd(){
+  mode='end';S.ended=true;store('unread.save',null);store('unread.last',{home:S.inFold,lost:S.lost});
+  document.body.classList.add('lock');page.style.visibility='hidden';if(proOn)setPro(false);sc.scrollTop=0;
+  eu.innerHTML='';ed.innerHTML='';whispers=[];cue.classList.remove('on');
+  endEl.querySelector('.in').innerHTML=finalHTML();endEl.style.display='block';endEl.scrollTop=0;
+  $('again').addEventListener('click',restart);
+  if(snd&&!muted&&sounding())try{snd.beds(0.012,0,0.016);}catch(e){}
+  play(function(s){for(var k=0;k<S.inFold;k++)s.bell(BELL[k%BELL.length],0.1,1.2+k*0.42);if(S.inFold===FLOCK)s.bell(BELL[0]*2,0.12,1.2+FLOCK*0.42+0.3);});
+}
+var sky={cloud:0,dawn:0,rain:0,flick:0,flash:0,words:1};
+var still=window.matchMedia?matchMedia('(prefers-reduced-motion:reduce)'):{matches:false};
+// The lightning, a seconds after it strikes: two strokes that light the sky behind the wood (never a white window), and the words go out in it.
+// They are wholly out from 0.25 s to 0.75 s; the page changes at 0.3 s. With reduced motion it is one slow glow.
+function bolt(a){
+  if(a<0){sky.flash=0;sky.words=1;}
+  else if(still.matches){sky.flash=0.4*(a<0.4?a/0.4:Math.max(0,1-(a-0.4)/1.6));sky.words=a<0.75?Math.max(0,1-a/0.25):Math.min(1,(a-0.75)/0.6);}
+  else{sky.flash=a<0.05?a/0.05:a<0.3?1-3*(a-0.05):a<0.34?0.25+(a-0.3)/0.04*0.55:Math.max(0,0.8*(1-(a-0.34)/1.1));sky.words=a<0.75?Math.max(0,1-a/0.06):Math.min(1,(a-0.75)/0.6);}
+  sc.style.opacity=sky.words<1?sky.words.toFixed(3):'';
+}
+function stepSeq(dt){
+  if(!seq)return;
+  seq.t+=dt;var t=seq.t,a;
+  if(seq.name==='storm'){
+    if(!seq.r){seq.r=1;play(function(s){s.thunder(0.55,0,false);});}
+    sky.cloud=Math.min(1,t/3.2);
+    if(t>=3.2&&!seq.c){seq.c=1;blind=true;play(function(s){s.thunder(0.95,0,true);});}
+    bolt(t-3.2);
+    if(t>=3.5&&!seq.d){seq.d=1;doTurn();}
+    if(t>=4.4&&blind){blind=false;}
+    sky.rain=Math.min(1,Math.max(0,(t-3.5)/3));
+    if(t>=6.2){seq=null;bolt(-1);}
+  }else if(seq.name==='blink'){
+    // Far lightning over a first screen that nobody has touched: the words go out in it as they will in the storm, and what nobody can see moves.
+    bolt(t);
+    if(t>=0.3&&!seq.d){seq.d=1;look();stage(1);proStep();render(true);}
+    if(t>=0.85&&blind){blind=false;look();whisper(0,'baa!','b');}
+    if(t>=2){seq=null;bolt(-1);}
+  }else if(seq.name==='dawn'){
+    if(!seq.r){seq.r=1;for(var k=0;k<S.wolves.length;k++){S.wolves[k].leave=true;if(S.wolves[k].carry!=null){S.lambs.push({id:S.wolves[k].carry,line:S.wolves[k].line,t:99,st:'dropped',sawT:0,saw:false});S.wolves[k].carry=null;}}}
+    if(seq.d0==null)seq.d0=sky.dawn;sky.dawn=Math.min(1,seq.d0+(1-seq.d0)*t/7);sky.rain=Math.max(0,sky.rain-dt/3);sky.cloud=Math.max(0,sky.cloud-dt/5);
+    if(Math.random()<dt*1.6)play(function(s){s.bird(0.07+0.05*sky.dawn,0);});
+    a=t<5.5?0:t<8?(t-5.5)/2.5:t<8.8?1:Math.max(0,1-(t-8.8)/2.6);
+    flashEl.style.background='#fff3d6';flashEl.style.opacity=a.toFixed(3);
+    if(t>=8&&!seq.c){seq.c=1;blind=true;showEnd();}
+    if(t>=9&&!seq.d){seq.d=1;endEl.classList.add('show');}
+    if(t>=11.5){seq=null;flashEl.style.opacity=0;}
+  }
+}
+
+/* ------------------------------------------------------------------ one tick */
+var saveT=0,lastTop=-1,tickT=0,crT=2,flickT=40,lookY=0,speed=0,rest=0,stir=0;   // rest: for how long the page has not moved at all. stir: a wheel, a finger or a key has just pushed the page, whether it could move or not
+function sim(dt){
+  S.t+=dt;
+  // how fast the page is moving: a line counts as read only while the page is nearly at rest
+  speed+=(Math.abs(sc.scrollTop-lookY)/Math.max(dt,0.001)-speed)*Math.min(1,dt/0.15);rest=sc.scrollTop===lookY?rest+dt:0;lookY=sc.scrollTop;if(stir>0)stir-=dt;
+  if(mode==='play')reading(dt);
+  if(mode==='play'&&!S.scrolled){S.idle+=dt;if(S.idle>2.5)cue.classList.add('on');}
+  stepSeq(dt);
+  if(mode!=='play')return;
+  if(!blind&&!(seq&&seq.name==='dawn'&&seq.t>5.5)){stepWolves(dt);stepLambs(dt);stepExtras(dt);stepLeft(dt);if(!seq)spawns(dt);}
+  // if every lamb still out has been stared at for twenty seconds, morning comes: they are found standing exactly where you last looked
+  if(S.phase===2){var sk,sa=S.lambs.length>0&&!carried();for(sk=0;sk<S.lambs.length;sk++)if(!seen[S.lambs[sk].line])sa=false;S.stare=sa?(S.stare||0)+dt:0;}
+  if(!seq){
+    // the storm: late in the evening; sooner for a reader who has met four wolves; sooner still for one who has kept a single wolf in view for fifteen seconds,
+    // or the fold for forty (nothing else will happen to those readers: what is watched is safe)
+    if(S.phase===1&&seen[0])S.foldT=(S.foldT||0)+dt;
+    // (the storm does not cut off a first rescue that is under way, nor the ten seconds after it, in which the dropped lamb runs home)
+    if(S.phase===1&&(S.t>100||!(S.les===1&&S.wolves.some(function(w){return w.pat&&w.saw;})||S.t<S.lesT+10))&&(S.t>85||(S.sight>=4&&S.t>62)||(S.held>15&&S.t>30)||(S.foldT>40&&S.t>48)))seq={name:'storm',t:0};
+    else if(S.phase===2&&(out()===0&&S.t-S.tTurn>6||S.t-S.tTurn>150||S.stare>20))seq={name:'dawn',t:0};
+  }
+  render(false);
+  // the feel of the scroll: one soft tick per line that comes into view
+  tickT-=dt;var tl=topLine();
+  if(tl!==lastTop){if(lastTop>=0&&tickT<=0){play(function(s){s.tick(1500-tl*17,0.018);});tickT=0.03;}lastTop=tl;}
+  // weather and beds
+  if(snd&&!muted&&sounding()){
+    var night=Math.min(1,S.t/60);
+    snd.beds(0.02+0.04*sky.cloud,0.035*sky.rain,(0.02+0.02*night)*(1-sky.dawn*0.6));
+    crT-=dt;if(crT<=0){crT=0.5+Math.random()*2.2;if(sky.rain<0.3&&sky.dawn<0.2)play(function(s){s.cricket(0.01);});}
+  }
+  if(S.phase===2&&!seq){var prog=Math.min(1,(S.t-S.tTurn)/150);sky.dawn=0.34*prog*prog;sky.cloud=1-0.55*prog;sky.rain=prog<0.55?1:Math.max(0.25,1-(prog-0.55)*2.2);}
+  if(S.phase===2&&!seq){flickT-=dt;if(flickT<=0){flickT=16+Math.random()*22;sky.flick=1;play(function(s){s.thunder(0.4,1.2+Math.random(),false);});}}
+  sky.flick=Math.max(0,sky.flick-dt*5);
+  saveT+=dt;if(saveT>2&&!seq){saveT=0;S.top=topLine();store('unread.save',S);}
+}
+
+/* ------------------------------------------------------------------ the sky behind the words */
+var cv=$('sky'),cx=cv.getContext('2d'),SW=0,SH=0,stars=[],pines=[],skyT=0,drops=[];
+function rnd(i){var x=Math.sin(i*127.1+311.7)*43758.5453;return x-Math.floor(x);}
+function sizeSky(){
+  var dpr=Math.min(window.devicePixelRatio||1,1.5);SW=innerWidth;SH=innerHeight;cv.width=Math.round(SW*dpr);cv.height=Math.round(SH*dpr);cx.setTransform(dpr,0,0,dpr,0,0);
+  stars=[];var n=Math.round(SW*SH/5200),i;for(i=0;i<n;i++)stars.push({x:rnd(i)*SW,y:rnd(i+900)*SH*1.6,r:0.5+rnd(i+50)*1.1,p:rnd(i+7)*6.28,s:0.6+rnd(i+31)*1.6});
+  pines=[];for(i=0;i<16;i++)pines.push({side:i%2,x:rnd(i+300)*0.17,h:0.35+rnd(i+400)*0.55,w:0.05+rnd(i+500)*0.05});
+  drops=[];for(i=0;i<70;i++)drops.push({x:rnd(i+600),y:rnd(i+700),v:0.9+rnd(i+800)*0.6});
+}
+function mix(a,b,t){return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];}
+function rgb(c,a){return 'rgba('+(c[0]|0)+','+(c[1]|0)+','+(c[2]|0)+','+(a==null?1:a)+')';}
+// The moon stands beside the column of words. Where there is no room beside it (a phone) it belongs to the empty top of the title page and leaves with it.
+function moonX(mr){var r=page.getBoundingClientRect().right-(parseFloat(getComputedStyle(page).paddingRight)||0),x=Math.max(SW*0.8,r+mr*0.4);return x+mr+8<=SW?x:0;}
+// The wood. Every trunk goes down to the ground below the window, and a tree rises with the page without ever jumping back.
+function wood(g,alpha,prog){
+  cx.fillStyle=rgb([3,5,10],alpha);cx.beginPath();
+  for(var i=0;i<pines.length;i++){var p=pines[i],px=p.side?SW-p.x*SW:p.x*SW,ph=p.h*SH*(0.6+0.7*g),pw=p.w*Math.max(SW,400),by=SH*(1.3-((i*0.11)%0.44)+0.35*(1-prog));
+    for(var k=0;k<3;k++){cx.moveTo(px,by-ph*(1-0.2*k));cx.lineTo(px-pw*(0.45+0.3*k),by-ph*(0.55-0.26*k));cx.lineTo(px+pw*(0.45+0.3*k),by-ph*(0.55-0.26*k));cx.closePath();}
+    var foot=Math.max(SH,by)+10;cx.moveTo(px-pw*0.06,by-ph*0.1);cx.lineTo(px-pw*0.06,foot);cx.lineTo(px+pw*0.06,foot);cx.lineTo(px+pw*0.06,by-ph*0.1);cx.closePath();}
+  cx.fill();
+}
+function drawSky(time){
+  var t=S?S.t:0,night=mode==='cover'?0:Math.min(1,t/70),cl=sky.cloud,dw=sky.dawn;
+  var max=Math.max(1,sc.scrollHeight-innerHeight),depth=mode==='play'?Math.min(1,sc.scrollTop/max):0;
+  var top=mix([34,36,86],[7,9,26],night),bot=mix([128,76,102],[24,30,64],night);
+  top=mix(top,[6,8,16],cl*0.85);bot=mix(bot,[22,27,46],cl*0.85);
+  var dk=1-0.32*depth*(1-dw);top=[top[0]*dk,top[1]*dk,top[2]*dk];bot=[bot[0]*dk,bot[1]*dk,bot[2]*dk];
+  top=mix(top,[118,150,200],dw);bot=mix(bot,[255,222,170],dw);
+  if(sky.flick>0){var fk=sky.flick*(still.matches?0.1:0.35);top=mix(top,[150,160,200],fk);bot=mix(bot,[150,160,200],fk);}
+  if(sky.flash>0){top=mix(top,[196,206,240],sky.flash*0.8);bot=mix(bot,[150,162,206],sky.flash*0.8);}
+  var g=cx.createLinearGradient(0,0,0,SH);g.addColorStop(0,rgb(top));g.addColorStop(1,rgb(bot));cx.fillStyle=g;cx.fillRect(0,0,SW,SH);
+  var sa=(0.25+0.75*night)*(1-cl)*(1-dw),i,s,y,par=sc.scrollTop*0.07;
+  if(sa>0.02){cx.fillStyle='#fff';for(i=0;i<stars.length;i++){s=stars[i];y=((s.y-par)%(SH*1.6)+SH*1.6)%(SH*1.6);if(y>SH)continue;
+      cx.globalAlpha=sa*(0.35+0.65*(0.5+0.5*Math.sin(time*0.001*s.s+s.p)))*(1-0.5*y/SH);cx.fillRect(s.x,y,s.r,s.r);}cx.globalAlpha=1;}
+  var ma=(1-cl)*(1-dw*0.8),mr=Math.max(14,Math.min(SW,SH)*0.042),beside=moonX(mr),mx=beside||Math.min(SW-mr-6,Math.max(SW*0.72,titleR+6)),my=beside?SH*0.17-depth*SH*0.5:SH*0.17-sc.scrollTop;
+  ma*=Math.max(0,Math.min(1,(my-mr-26)/(mr*0.8)));   // gone before it reaches the sound button
+  sky.moon=ma>0.02?[mx,my-mr,mx+mr,my+mr]:null;
+  if(ma>0.02){var mg=cx.createRadialGradient(mx,my,mr*0.6,mx,my,mr*5);mg.addColorStop(0,'rgba(255,244,214,'+(0.22*ma)+')');mg.addColorStop(1,'rgba(255,244,214,0)');
+    cx.fillStyle=mg;cx.fillRect(mx-mr*5,my-mr*5,mr*10,mr*10);cx.fillStyle='rgba(255,246,224,'+(0.92*ma)+')';cx.beginPath();cx.arc(mx,my,mr,-Math.PI/2,Math.PI/2,false);cx.ellipse(mx,my,mr*0.5,mr,0,Math.PI/2,-Math.PI/2,true);cx.closePath();cx.fill();}
+  // landmarks that scroll with the page: the lit lantern near the top, the stream half way down
+  if(mode==='play'&&tops.length>17){
+    var sy=sc.scrollTop,fs=parseFloat(getComputedStyle(page).fontSize)||20,colL=page.getBoundingClientRect().left;
+    var ly=tops[2]+LH*0.5-sy,lx=Math.max(14,colL-fs*0.4),lr=fs*5.5;
+    if(S.phase===1&&ly>-lr&&ly<SH+lr){var fl=sky.words*(0.85+0.1*Math.sin(time*0.011)+0.05*Math.sin(time*0.037)),lg2=cx.createRadialGradient(lx,ly,2,lx,ly,lr);
+      lg2.addColorStop(0,'rgba(255,196,110,'+(0.42*fl)+')');lg2.addColorStop(0.25,'rgba(255,170,80,'+(0.16*fl)+')');lg2.addColorStop(1,'rgba(255,170,80,0)');
+      cx.fillStyle=lg2;cx.fillRect(lx-lr,ly-lr,lr*2,lr*2);cx.fillStyle='rgba(255,236,190,'+(0.95*fl)+')';cx.beginPath();cx.arc(lx,ly,Math.max(2,fs*0.11),0,7);cx.fill();}
+    var wy=tops[17]+LH*0.5-sy;
+    if(wy>-40&&wy<SH+40){cx.lineWidth=1.2;for(var q=0;q<4;q++){cx.strokeStyle='rgba(150,190,255,'+(0.10-q*0.018)*(1-dw)+')';cx.beginPath();
+        for(var xx=0;xx<=SW;xx+=16){var yy=wy+(q-1.5)*7+Math.sin(xx*0.013+time*0.0011*(1+q*0.3)+q*1.7)*5+Math.sin(xx*0.031-time*0.0007)*2;if(xx===0)cx.moveTo(xx,yy);else cx.lineTo(xx,yy);}cx.stroke();}}
+  }
+  var midLine=mode==='play'&&tops.length?(sc.scrollTop+SH*0.5-tops[0])/LH:0;
+  var pa=Math.max(0,Math.min(1,(midLine-23)/9))*(1-dw);
+  var prog=Math.max(0,Math.min(1,(midLine-23)/19));
+  if(pa>0.01)wood(pa,0.92*pa,prog);
+  if(sky.flash>0&&pa<1)wood(1,0.92*Math.min(1,sky.flash*1.5)*(1-pa),1);   // the lightning shows the wood, also from up on the hill
+  if(sky.rain>0.02){cx.strokeStyle='rgba(190,205,255,'+(0.16*sky.rain)+')';cx.lineWidth=1;cx.beginPath();
+    for(i=0;i<drops.length;i++){var d=drops[i],dy=((d.y+time*0.0011*d.v)%1)*(SH+60)-30,dx=((d.x*SW-dy*0.18)%SW+SW)%SW;cx.moveTo(dx,dy);cx.lineTo(dx-5,dy+26);}cx.stroke();}
+}
+
+/* ------------------------------------------------------------------ begin, restore, restart */
+// how: '' pressed (or a key that presses) - the page stands at its top; 'hand' a wheel turn, a finger or a scrolling key - the same movement goes on to move the page;
+// 'bar' the scroll bar - the page stays where the bar has it; 'on' any other scrolling, seen only after it has happened
+function begin(resume,how){
+  if(mode==='play')return;
+  var base=proOn?cover.offsetTop:0,y0=how?sc.scrollTop:base;   // base: where the title page stands
+  var bb=$('begin'),fb=$('fresh');bb.disabled=true;fb.disabled=true;try{bb.blur();fb.blur();}catch(e){}
+  document.body.classList.remove('pre','lock');document.body.classList.add('play');
+  if(how!=='hand'&&how!=='on'||(navigator.userActivation&&navigator.userActivation.hasBeenActive))initSound();   // a wheel turn or a swipe is not a press yet: the sound starts with the first that is (a lifted finger, a click, a key)
+  soundSign();
+  var sv=resume&&!proOn?load('unread.save'):null;
+  S=(sv&&sv.v===7&&!sv.ended)?sv:fresh();
+  if(S.caught>0)gateOff();   // saved progress from after the first rescue
+  var k;for(k=0;k<S.wolves.length;k++){S.wolves[k].saw=false;S.wolves[k].sawT=0;S.wolves[k].tk='';}
+  for(k=0;k<S.lambs.length;k++){S.lambs[k].saw=false;S.lambs[k].sawT=0;}
+  sky.cloud=S.phase===2?1:0;sky.rain=S.phase===2?1:0;sky.dawn=0;sky.flick=0;seq=null;blind=false;
+  if(proOn)S.pro=1;
+  build();applyExt();layout();
+  if(!sv){sc.scrollTop=base;look();var f0=2;while(f0<N1-4&&seen[f0])f0++;   // the first wolf starts two lines below what the first screen shows, and is heard at once
+    var w0=spawnWolf(Math.min(f0+2,9));if(w0)w0.t=1;}
+  look();render(true);
+  page.style.visibility='';endEl.style.display='none';endEl.classList.remove('show');
+  mode='play';lastTop=-1;try{sc.focus({preventScroll:true});}catch(e){}
+  goal=null;ROOM=0;
+  if(how==='bar'||how==='blink')sc.scrollTop=y0;
+  else if(sv&&sv.top>0){sc.scrollTop=tops[Math.min(sv.top,N-1)]-innerHeight*0.2;S.scrolled=true;}
+  else{
+    // the movement that began the reading brings the first sentence well into the window and no further, however hard the turn or the swipe
+    // (from the first screen: the title page, and the whole way to it, however small the turn)
+    if(how)ROOM=proOn?base:Math.max(y0>0?coverOver():0,60,Math.round(tops[0]+LH-innerHeight*0.62));
+    sc.scrollTop=Math.min(y0,ROOM);
+  }
+}
+/* the first movement on the title page: it begins the reading and moves the page as far as the first sentence; the next one is the reader's own */
+var ROOM=0,goal=null,first=null;
+function coverOver(){var n=proOn?$('pk'):$('note');return Math.max(0,Math.ceil(n.getBoundingClientRect().bottom+sc.scrollTop+12-innerHeight));}   // how far a title page that is taller than the window must move before all of it has been seen
+function coverRead(){return sc.scrollTop>=coverOver()-2;}
+function glide(dt){if(goal==null)return;var y=sc.scrollTop,d=goal-y;if(mode!=='play'||Math.abs(d)<1.5){if(mode==='play')sc.scrollTop=goal;goal=null;return;}sc.scrollTop=y+(d>0?1:-1)*Math.max(1.2,Math.abs(d)*Math.min(1,dt*9));}
+function onWheel(e){
+  if(e.ctrlKey){e.preventDefault();return;}
+  var now=e.timeStamp,dy=e.deltaY*(e.deltaMode===1?40:e.deltaMode===2?innerHeight:1);
+  if(mode==='cover'){
+    if(!(dy>0)||!coverRead())return;
+    e.preventDefault();first={k:'wheel',from:sc.scrollTop,sum:dy};begin(true,'hand');
+    if(ROOM)goal=proOn?ROOM:Math.min(ROOM,first.from+dy);
+    first.t=first.t0=performance.now();   // counted from here: building the page takes a moment on a slow machine, and the turns that came meanwhile belong to the same movement
+    return;
+  }
+  if(mode==='play'&&Math.abs(dy)>=20)stir=0.3;   // (the last breaths of a trackpad are not a push)
+  if(!first||first.k!=='wheel'){goal=null;return;}
+  if(now-first.t>220||now-first.t0>1200){first=null;goal=null;return;}   // a pause, or a hand that means to go on
+  e.preventDefault();first.t=performance.now();first.sum+=dy;if(ROOM)goal=proOn?ROOM:Math.max(0,Math.min(ROOM,first.from+first.sum));
+}
+var touchY=0;
+function onTouchStart(e){var t=e.touches[0];goal=null;touchY=t.clientY;first=mode==='cover'&&e.touches.length===1?{k:'touch',x:t.clientX,y:t.clientY,from:sc.scrollTop,on:false}:null;}
+function onTouchMove(e){
+  if(e.touches.length>1){e.preventDefault();return;}
+  if(mode==='play'&&Math.abs(e.touches[0].clientY-touchY)>=6){touchY=e.touches[0].clientY;stir=0.3;}
+  if(!first||first.k!=='touch')return;
+  var t=e.touches[0],dy=first.y-t.clientY;
+  if(!first.on){if(mode!=='cover'||dy<4||dy<Math.abs(t.clientX-first.x)||!coverRead())return;first.on=true;first.from=sc.scrollTop;begin(true,'hand');}
+  e.preventDefault();if(ROOM)sc.scrollTop=Math.max(0,Math.min(ROOM,first.from+dy));
+}
+var barHeld=false,settled=false;
+function onScroll(){
+  skyT=0;
+  if(mode==='play'&&!S.scrolled&&sc.scrollTop>30){S.scrolled=true;cue.classList.remove('on');}
+  if(mode!=='cover')return;
+  if(!settled&&!first){sc.scrollTop=0;return;}      // a browser that puts an old scroll position back while the page loads is not a reader
+  if(sc.scrollTop>coverOver()+2){
+    begin(true,barHeld?'bar':'on');
+    if(!barHeld){sc.style.overflowY='hidden';setTimeout(function(){sc.style.overflowY='';if(ROOM)goal=ROOM;},60);}   // stops a fling
+  }
+}
+function press(){if(proOn){begin(true,'key');if(ROOM)goal=ROOM;}else begin(true);}   // a click, a tap or Enter: from the first screen it turns the page to the title, like any other first movement
+function restart(){store('unread.save',null);flashEl.style.opacity=0;bolt(-1);mode='cover';begin(false);}
+function boot(){
+  try{if('scrollRestoration' in history)history.scrollRestoration='manual';}catch(e){}
+  var sv=load('unread.save'),last=load('unread.last');gateDone=!!load('unread.gate');
+  var been=!!(window.__title||load('unread.seen')||(sv&&sv.v===7&&!sv.ended&&sv.t>3)||(last&&typeof last.home==='number'));
+  S=fresh();setPro(!been);build();applyExt();layout();render(true);sizeSky();
+  $('opening').hidden=!been;
+  if(sv&&sv.v===7&&!sv.ended&&sv.t>3){$('begin').textContent='Go on reading';$('fresh').hidden=false;}
+  if(last&&typeof last.home==='number'){var L=$('last');L.hidden=false;L.textContent='Last night, '+NUM[last.home].toLowerCase()+' of seven came home.';}
+  $('begin').addEventListener('click',function(){begin(true);});
+  $('fresh').addEventListener('click',function(){store('unread.save',null);begin(false);});
+  $('opening').addEventListener('click',function(e){e.stopPropagation();S=fresh();setPro(true);build();applyExt();layout();render(true);sc.scrollTop=0;});
+  $('mute').addEventListener('click',function(){if(heard)setMute(!muted);});
+  // the cover answers: a click or a tap anywhere on it begins; a wheel turn, a swipe, a scrolling key or the bar begins too, and moves the page
+  document.addEventListener('click',function(e){if(mode==='cover'&&!(e.target.closest&&e.target.closest('button')))press();});
+  addEventListener('keydown',function(e){
+    var k=e.key,on=e.target&&e.target.closest&&e.target.closest('button');
+    if(mode==='cover'){
+      if((k==='Enter'||k===' ')&&on)return;                                   // the button itself answers
+      if(k==='Enter'){e.preventDefault();press();}
+      else if((k===' '&&!e.shiftKey||k==='ArrowDown'||k==='PageDown'||k==='End')&&coverRead()){e.preventDefault();first={k:'key'};begin(true,'key');if(ROOM)goal=ROOM;}
+    }
+    else if((k==='m'||k==='M')&&!e.ctrlKey&&!e.metaKey){if(heard)setMute(!muted);}
+    else if(first&&first.k==='key'&&e.repeat)e.preventDefault();              // the key that began it is still down
+    else{goal=null;if(k===' '||k==='PageDown'||k==='PageUp'||k==='ArrowDown'||k==='ArrowUp'||k==='Home'||k==='End')stir=0.3;}
+  });
+  addEventListener('keyup',function(){if(first&&first.k==='key')first=null;});
+  var heard=false;   // was there sound (or was it switched off by hand) before this press? If not, the press that starts it must not also mute it
+  ['pointerdown','keydown'].forEach(function(n){addEventListener(n,function(){heard=muted||sounding();},{capture:true,passive:true});});
+  ['pointerdown','pointerup','click','touchend','keydown'].forEach(function(n){addEventListener(n,function(){if(mode!=='cover')initSound();},{capture:true,passive:true});});
+  // no pinch zoom: the page is its own size (the styles above stop it for fingers; these stop it on iOS and on trackpads)
+  ['gesturestart','gesturechange'].forEach(function(n){document.addEventListener(n,function(e){e.preventDefault();},{passive:false});});
+  addEventListener('wheel',onWheel,{passive:false});
+  addEventListener('touchstart',onTouchStart,{passive:true});addEventListener('touchmove',onTouchMove,{passive:false});
+  ['touchend','touchcancel'].forEach(function(n){addEventListener(n,function(){if(first&&first.k==='touch'){if(first.on&&proOn&&ROOM)goal=ROOM;first=null;}},{passive:true});});
+  sc.addEventListener('mousedown',function(e){barHeld=e.target===sc&&e.clientX>=sc.getBoundingClientRect().left+sc.clientWidth;});addEventListener('mouseup',function(){barHeld=false;});
+  sc.addEventListener('scroll',onScroll,{passive:true});sc.scrollTop=0;try{sc.focus({preventScroll:true});}catch(e){}
+  setTimeout(function(){settled=true;},600);
+  addEventListener('resize',function(){sizeSky();onResize();});
+  document.addEventListener('visibilitychange',function(){if(!actx)return;try{if(document.hidden)actx.suspend();else if(mode!=='cover')actx.resume();}catch(e){}});
+  var prev=performance.now(),band='';
+  function frame(now){
+    var dt=Math.min(0.1,Math.max(0,(now-prev)/1000));prev=now;
+    glide(dt);
+    var bs=(sky.words*(1-0.8*sky.dawn)).toFixed(2);if(bs!==band){band=bs;document.body.classList.toggle('storm',sky.words<1);eu.style.setProperty('--b',bs);ed.style.setProperty('--b',bs);}
+    if(mode==='cover'&&proOn&&settled&&!document.hidden&&!window.__manual){proT+=dt;
+      if(proT>=PROWAIT){begin(true,'blink');seq={name:'blink',t:0};blind=true;}}
+    if(mode!=='cover'&&!window.__manual){look();sim(dt);proStep();stepWhispers(dt);stepAlarm();}
+    skyT-=dt;if(window.__fullsky)skyT=0;if(skyT<=0&&!window.__nosky){skyT=sky.flash>0?0:sky.rain>0.02||sky.flick>0?0.033:0.066;drawSky(now);}
+    window.__unread={mode:mode,S:S,seq:seq?seq.name:null,LH:LH,TOP:TOPS,BOT:BOTS,seen:seen,well:well,lit:lit,moon:sky.moon};
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+window.__makeSound=makeSound;
+window.__step=function(dt){look();sim(dt);proStep();stepWhispers(dt);stepAlarm();window.__unread={mode:mode,S:S,seq:seq?seq.name:null,LH:LH,TOP:TOPS,BOT:BOTS,seen:seen,well:well,lit:lit,moon:sky.moon};};   // for the measuring tools only
+boot();
+})();
+</script>
+</body>
+</html>
