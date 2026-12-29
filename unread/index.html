@@ -99,6 +99,8 @@ b.x{color:#bcd0ff;font-weight:normal;font-style:italic}
 #chase b{color:#ff8069}
 #chase i{font-style:normal}
 #chase span{display:inline-flex;align-items:center;gap:.32em;font-weight:bold;font-variant-numeric:tabular-nums}
+#chase.tight{gap:.3em;padding:0 .2em}
+#chase.tight span{font-weight:normal;gap:.2em}
 #chase strong{display:inline-block;font: bold 1.42em/0.9 sans-serif;color:#fff4ce}
 @keyframes blink{0%,95.5%,100%{transform:scaleY(1)}97.5%{transform:scaleY(.08)}}
 @keyframes shiver{0%,100%{transform:translateX(0) rotate(0)}15%{transform:translateX(-.09em) rotate(-3deg)}30%{transform:translateX(.09em) rotate(3deg)}45%{transform:translateX(-.07em) rotate(-2deg)}60%{transform:translateX(.06em) rotate(2deg)}80%{transform:translateX(-.03em)}}
@@ -665,61 +667,86 @@ function whisper(line,word,kind,id){
 }
 var chase=$('chase'),alarmKey='',gateDone=false;   // gateDone: this reader has once scrolled a read wolf out of sight and had the lamb dropped (kept for good in 'unread.gate')
 function gateOff(){if(!gateDone){gateDone=true;store('unread.gate',1);}}
+// A long way off, name a place on the way, not a moving destination.
+// Keep it in the heading as it comes into view, until it is read or left
+// behind. A wolf walking on beyond it need not change a word of the sign.
+var way=null;
+function directions(o,y){
+  var i=o.line,dir=o.up?-1:1,band=innerHeight-BOTS-TOPS-2*FADE;
+  if(o.gap<=0||seen[i]){way=null;return o.gap<=0?'here':'at the edge';}
+  var edge=y+(o.up?TOPS+FADE:innerHeight-BOTS-FADE),j;
+  if(way&&way.w===o.w&&way.dir===dir){
+    j=way.line;
+    if((i-j)*dir<0||lit[j]||(!seen[j]&&(tops[j]+LH/2-edge)*dir<0))way=null;
+  }else way=null;
+  if(!way&&o.gap>band*.9){
+    // Aim for the next window, not for a place already on this one.
+    for(j=i-dir;j>0&&j<=lastLine();j-=dir){
+      var d=(tops[j]+LH/2-edge)*dir;
+      if(d<0||seen[j])break;
+      if(d<band*.8){way={w:o.w,dir:dir,line:j};break;}
+    }
+  }
+  if(way&&way.line!==i){
+    var beyond=Math.abs(tops[way.line]-tops[i]);
+    return (o.gap>band*2.5&&beyond>band*1.5?'far ':o.gap<band*.8&&beyond<band?'just ':'')+'past '+PLACES[way.line][0];
+  }
+  // If it walks on, 'at the gate' can become 'past the gate'.
+  if(!way)way={w:o.w,dir:dir,line:i};
+  if(o.gap<band*.8)return (o.up?'just above':'just below')+' · '+PLACES[i][0];
+  return PLACES[i][2]||'at '+PLACES[i][0];
+}
 function stepAlarm(){
-  // One phrase for each wolf that has a lamb and has not been read, the nearest first: "a wolf has a lamb [arrow] 3 lines up · another [arrow] 14 lines down".
-  // A wolf that has been read and is still in the window is not in the sign (its own line says what to do); the others are then "another".
-  var up=0,dn=0,here=0,held=0,items=[],y=sc.scrollTop,k,w,i,t;
+  // Just the nearest unread carrier. The others are still heard at the edges.
+  var held=0,y=sc.scrollTop,k,w,i,first=null;
   if(mode==='play'&&!blind){
     for(k=0;k<S.wolves.length;k++){
       w=S.wolves[k];if(w.carry==null)continue;i=w.line;
-      if(!seen[i])S.quiet=0;   // same owl clock as before
-      if(w.saw){held++;continue;}       // already read: looking away will free the lamb
-      // Scroll until ALL the words clear the fade (the same bounds as look).
-      t=tops[i]-y;
-      var above=TOPS+FADE-(t+ct[i]),below=t+cb[i]-(innerHeight-BOTS-FADE);
-      var part=seen[i];   // some of its words can still be seen, dim, under the edge: then it is not a line away
-      if(above>0){up++;items.push({u:1,d:part?0:Math.ceil(above/LH)});}
-      else if(below>0){dn++;items.push({u:0,d:part?0:Math.ceil(below/LH),far:tops[0]-y-(innerHeight-BOTS)>LH});}   // far: a title page lies between, which has no lines to count
-      else{here++;items.push({h:1,d:-1});}
+      if(!seen[i])S.quiet=0;
+      if(w.saw){held++;continue;}
+      var t=tops[i]-y,above=TOPS+FADE-(t+ct[i]),below=t+cb[i]-(innerHeight-BOTS-FADE);
+      var gap=Math.max(0,above,below);
+      if(!first||gap<first.gap)first={w:w,line:i,up:above>0,gap:gap};
     }
   }
-  // Until the reader has done it once: while a wolf that has been read stands there with its lamb, the sign says what frees the lamb.
   var gate=held>0&&!gateDone;
-  if(!items.length&&!gate&&!alarmKey)return;
-  items.sort(function(p,q){return p.d-q.d;});
-  var key=items.length||gate?(gate?'G/':'')+items.map(function(o){return (o.h?'h':o.u?'u':'d')+(o.far?'f':o.d);}).join('/')+'/'+held+'/'+innerWidth:'';
+  if(!first)way=null;
+  if(!first&&!gate&&!alarmKey)return;
+  var word=first?directions(first,y):'',arrow=first&&first.gap?(first.up?'↑':'↓'):'';
+  var key=first||gate?(gate?'G/':'')+arrow+word+'/'+held+'/'+innerWidth:'';
   if(key!==alarmKey){
     alarmKey=key;
-    // The sign is one row and its letters are never smaller than 13 px. When all the wolves do not fit like that, the later ones are written short
-    // ("· another [arrow] 14"), then only the two nearest are named and the rest counted ("· one more"), then only the nearest; in a very narrow
-    // window the count goes too.
-    var G=false,cur,sign=function(show,brief,bare){
-      var html=G?'<i id="gate">Now scroll it out of sight.</i>':'',gu=0,gd=0,o,j,rest=items.length-show;cur=[show,brief,bare];
-      for(j=0;j<show;j++){o=items[j];
-        html+=j?'<i class="more">· another</i>':'<i id="who">'+(G?'· ':'')+(held?'another':'a')+' <b>wolf</b> has a lamb</i>';
-        if(o.h)html+='<i class="here">· here</i>';
-        else html+='<span'+(o.u?(gu++?'':' id="au"'):(gd++?'':' id="ad"'))+'><strong>'+(o.u?'↑':'↓')+'</strong>'+(o.d===0?'at the edge':o.far?'down the page':brief&&j?o.d:o.d+(o.d===1?' line ':' lines ')+(o.u?'up':'down'))+'</span>';
-      }
-      if(rest>0&&!bare)html+='<i class="rest">· '+NUM[Math.min(rest,7)].toLowerCase()+' more</i>';
-      chase.innerHTML=html;return chase.getBoundingClientRect().width;
-    };
-    chase.classList.toggle('on',!!items.length||gate);
+    chase.classList.toggle('on',!!key);chase.classList.remove('tight');
     chase.style.fontSize='';
-    if(items.length||gate){
-      var room=chase.parentNode.clientWidth-12,least=Math.min(1,13/(parseFloat(getComputedStyle(chase).fontSize)||16)),nI=items.length,width,
-        tries=[[nI,1],[2,0],[2,1],[1,0],[1,0,1]],ti=0;
-      width=sign(nI);
-      while(width*least>room&&ti<tries.length){var tr=tries[ti++];if(tr[0]<nI||(tr[1]&&nI>1))width=sign(Math.min(nI,tr[0]),tr[1],tr[2]);}
-      if(gate){
-        // The instruction goes in front of the wolves as they were written before. Letters do not always shrink in proportion (some browsers set
-        // them on whole pixels), so the row is measured again at the size it will have. Where the two do not fit in one row, the wolves stay.
-        var was=cur,f=1,real,n;G=true;real=sign(was[0],was[1],was[2]);
-        for(n=0;n<4&&real>room;n++){f=Math.floor(f*room/real*1000)/1000;if(f<least)break;chase.style.fontSize=f+'em';real=chase.getBoundingClientRect().width;}
-        if(real>room&&nI){G=false;chase.style.fontSize='';width=sign(was[0],was[1],was[2]);}
-        else{width=0;if(real>room)chase.style.fontSize=least+'em';}
+    if(!key)chase.innerHTML='';
+    else{
+      var instruction='<i id="gate">Now scroll it out of sight.</i>',room=chase.parentNode.clientWidth-12;
+      var normal=parseFloat(getComputedStyle(chase).fontSize)||16;
+      // Measure the actual row at its final size too: some fonts round
+      // widths to whole pixels. Give the place precedence over the article.
+      function fit(html){
+        chase.innerHTML=html;chase.style.fontSize='';
+        var width=chase.getBoundingClientRect().width,px=normal;
+        while(width>room&&px>13){
+          px=Math.max(13,Math.floor(px*room/width*10)/10);
+          chase.style.fontSize=px+'px';width=chase.getBoundingClientRect().width;
+        }
+        return width<=room;
       }
-      if(width>room)chase.style.fontSize=(Math.ceil(Math.max(least,room/width)*1000)/1000)+'em';
-    }else chase.innerHTML='';
+      if(!first)fit(instruction);
+      else{
+        function address(label){return arrow?'<span id="'+(first.up?'au':'ad')+'"><strong>'+arrow+'</strong>'+label+'</span>':'<i class="here">· here</i>';}
+        var there=address(word);
+        var who='<i id="who">'+(held?'another':'a')+' <b>wolf</b> has a lamb</i>';
+        if(!(gate&&fit(instruction+'<i>·</i>'+who+there))&&!fit(who+there)){
+          var pair='<i id="who"><b>wolf</b> &amp; lamb</i>';
+          if(!fit(pair+there)){
+            var short=word.replace(/^(far |just )/,'').replace(/^(above|below) · /,'');
+            chase.classList.add('tight');fit(pair+address(short));
+          }
+        }
+      }
+    }
   }
   if(!alarmKey)return;
   if(cue.classList.contains('on')){S.scrolled=true;cue.classList.remove('on');}
