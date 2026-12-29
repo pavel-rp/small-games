@@ -590,7 +590,7 @@ function setLevel(i) {
   if (path.length > 1 && !J.solved) PR.keep[lv] = [first].concat(path); else delete PR.keep[lv];
   lv = i; L = LV[i]; path = []; first = 0; view = 0; mode = 'play';
   const kp = PR.keep[i]; if (kp) { first = kp[0]; path = kp.slice(1); delete PR.keep[i]; }
-  J = judge(L, path, first); gone = null; turnLessonAt = 0; fold = foldAsk = null; owed = false; putOff(); owed = false;
+  J = judge(L, path, first); gone = null; selfFrom = null; turnLessonAt = 0; fold = foldAsk = null; owed = false; putOff(); owed = false;
   cel = null; attention = -1e9; hintT = -1e9; stitchT = -1e9; lastAct = now(); flippedByHand = false; kc = -1; queued = []; cutKeep = null; pic = cl < 2 && i < PR.done && !path.length; picT = picIn = -1e9; lessonT = -1e9; lessonAt = cl === 0 && i === 2 && PR.done <= 2 && !path.length ? now() + 1100 : 0; taps = []; peekT = -1e9; peekAt = 0; nagT = -1e9;
   layout(); persist(); LOG.level = lv + 1; LOG.mode = mode;
 }
@@ -725,36 +725,54 @@ let queued = []; // what was asked for while the cloth was turning or held, in o
 // A press during a turn is meant for what is seen under the finger at that moment, on the cloth as narrow as it is drawn then, on the side that is up;
 // where nothing is drawn, for what lies at that place when this side lies flat. The turn is finished at once (HURRY), and then it is done.
 // But a finger has chosen its hole a quarter of a second before it presses. So when the cloth moves BY ITSELF (the look behind and its way home, the turn after
-// one side is done), a press within AIM ms after the first picture that showed it moving is meant for the flat cloth as it lay before. That turn goes back, or the
+// one side is done), a press with two possible stitches within AIM ms after the first picture that showed it moving is meant for the flat cloth as it lay before. That turn goes back, or the
 // look goes home, and the stitch is sewn there, never the mirrored one. AIM is 350 and not 250: the turn is edge on after 300 ms and nothing on the new side can
 // be read before 450, and the look behind has its back up after 95 ms, so that at 250 the back has been seen for less time than a finger needs.
 const HURRY = 100; let drawn = { s: 1, v: 0 }, held = false; // the last picture: how wide the cloth is, which side is up; held: the key is only being held down
 const AIM = 350; let own = null, wait = null, owed = false; // own: the cloth is moving by itself { v: the side that lay up before, t: when that could be seen }; wait: the timer of a turn that is about to come; owed: that turn was put off by a press
 const early = () => !!own && turning() && (own.t < 0 || now() - own.t < AIM), nextUp = () => !!(show && show.stage === 2 && flip && flip.swapped && mode === 'play'); // nextUp: the holes of the next pattern are drawn already
 const turning = () => !!(fold || (flip && !flip.slide));
+// A glimpse (fold) only changes the drawing. A loose stitch on a completed side can also
+// turn the actual cloth and leave it turned. Remember its starting face until the next action.
+let selfFrom = null;
+const looking = () => !!fold || selfFrom !== null;
 function hitSeen(px, py) {
-  if (!turning()) return hit(viewX(px), py);
-  if (early()) return hit(own.v ? W - px : px, py);
-  const s = Math.max(drawn.s, 0.004), w = x => drawn.v ? W - x : x, x = w(W / 2 + (px - W / 2) / s), t = hit(x, py, s);
-  if (t) return t.k === 'hole' ? { ...t, off: Math.hypot((x - HX[t.h]) * s, py - HY[t.h]) } : t;
-  return hit(w(px), py);
+  if (!turning() && !looking()) return hit(viewX(px), py);
+  const s = Math.max(drawn.s, 0.004), w = x => drawn.v ? W - x : x, x = w(W / 2 + (px - W / 2) / s);
+  const shown = hit(x, py, s);
+  if (shown?.k === 'hole') shown.off = Math.hypot((x - HX[shown.h]) * s, py - HY[shown.h]);
+  const usual = early() ? hit(own.v ? W - px : px, py) : shown || hit(w(px), py);
+  if (!looking() || (usual && usual.k !== 'hole')) return usual; // controls and hand turns as before
+  // During the return own.v may already be the back. Compare against the original face,
+  // not that snapshot. One possible stitch beats the timer, even on the way home.
+  const flat = hit((selfFrom ?? view) ? W - px : px, py);
+  const can = q => q?.k === 'hole' && q.h !== path[path.length - 1];
+  if (can(flat) !== can(shown)) return can(flat) ? flat : shown;
+  // On the way home both faces can already agree on the needle. The old back
+  // snapshot must not turn a harmless press there into a different stitch.
+  if (shown?.k === 'hole' && !can(shown)) return null;
+  // Early on the way home, the 350 ms snapshot is the flat back. If it
+  // points at the needle, keep the flat aim rather than a passing hole.
+  return can(usual) ? usual : can(flat) ? flat : null;
 }
 function quickTurn() {
   const t = now(); if (flip && flip.slide) return hurryFlip();
   if (flip && !flip.held && flip.t0 + flip.dur - t > HURRY) { if (flip.pull) { flip.a0 = flip.at === undefined ? flip.a0 : flip.at; flip.t0 = t; flip.dur = HURRY; } else { const p = clamp((t - flip.t0) / flip.dur, 0, 1); flip.dur = HURRY / (1 - p); flip.t0 = t - p * flip.dur; } }
   if (fold && !(fold.go && fold.fast)) { fold.go = t; fold.fast = true; fold.from = fold.k; }
 }
-function turnBack() { // the cloth had begun to turn by itself, the press was meant for the side it is leaving: that side comes back
-  lock = false; owed = true; flip = { pull: true, held: false, a: flip.at || 0, a0: flip.at || 0, a1: 0, t0: now(), dur: HURRY, swapped: flip.swapped };
+function turnBack() { // a self turn in flight, or already lying on the opposite face
+  const a = flip ? flip.at || 0 : Math.PI;
+  lock = false; owed = !!flip;
+  flip = { pull: true, held: false, a, a0: a, a1: 0, t0: now(), dur: HURRY, swapped: view !== selfFrom };
 }
 function selfTurn() { // this side is done and a stitch hangs loose on the other: the cloth turns itself to show it
   lock = true; wait = delay(480, () => { wait = null; startFlip(null, () => {
     lock = false; attention = now(); // this side is done; on the other one every loose stitch drops, one after another
     J.st.filter(s => s.q === 'wrong' && s.side === view).forEach((s, i) => boing(pitch(s.b) * 0.8, ct() + DROP / 1000 + i * 0.16, 0.16));
-  }); own = { v: view, t: -1 }; flip.self = true; });
+  }); selfFrom = view; own = { v: view, t: -1 }; flip.self = true; });
 }
 function putOff() { if (!wait) return; timers = timers.filter(v => v !== wait); wait = null; lock = false; owed = true; } // pressed before it began: it does not begin under the finger
-function later(q) { const l = queued[queued.length - 1]; if (!(held && l && l.k === q.k && l.h === q.h && l.i === q.i)) queued.push(q); if (show && !nextUp()) hurryFlip(); else if (flip && flip.self && early()) turnBack(); else quickTurn(); }
+function later(q) { const l = queued[queued.length - 1]; if (!(held && l && l.k === q.k && l.h === q.h && l.i === q.i)) queued.push(q); if (show && !nextUp()) hurryFlip(); else if (flip && flip.self && (early() || q.k === 'hole')) turnBack(); else quickTurn(); }
 // A pattern that has been sewn opens with its picture, not with an empty cloth. A tap on a hole, the round arrow or the scissors takes the
 // picture out (it fades) and the pattern can be sewn again.
 // The step-back sign brings it back whenever the cloth is bare again: an inspector pulled once at a finished train, the picture went, and
@@ -807,24 +825,16 @@ let nagN = 0;
 let lessonT = -1e9, lessonEnd = 0, lessonN = 0, lessonAt = cl === 0 && lv === 2 && PR.done <= 2 && !path.length ? now() + 900 : 0;
 const lessonLen = () => 700 + 420 * lessonN + 2900; // about five seconds for three stripes: the first tester's pictures, four seconds apart, fell on either side of a showing of three seconds
 function stripes() { const T = targets(L), o = 1 - view; return mode === 'play' && !pic && T[o] && !J.solved ? (o ? L.B : L.F).filter(p => !J.covered[o].has(ek(p[0], p[1]))) : []; }
-function lesson(t, first) { if (three()) { if (!first && !view && foldOpen('idle')) lessonT = t - 1e6; return; } // (not to somebody who has turned the cloth by hand: they are looking already)
+function lesson(t, first) { if (three()) { if (!first && !view && !washing() && foldOpen('idle')) lessonT = t - 1e6; return; } // (not to somebody who has turned the cloth by hand: they are looking already)
   const n = stripes().length; if (!n || flip || lock || show) return; lessonT = t; lessonEnd = 0; lessonN = n; hinted('stripes', true); if (first) pluck(196, 0, 0.14, false); }
 function lessonAmt(t) { const d = t - lessonT, D = lessonLen(); if (d < 0 || d > D) return 0; return Math.min(ease(d / 320), 1 - ease((d - D + 600) / 600), lessonEnd ? 1 - ease((t - lessonEnd) / 260) : 1); }
 function covered() { const T = targets(L); return [0, 1].every(i => !T[i] || J.covered[i].size === T[i].size); }
-// ---- the bars explain themselves, on pattern 3, where they come first (27 December) ----
-// An outside AI judge needed six tries there: a pale bar was "one sign nobody explains". The window worn thin over a bar did not say it: the thread in
-// it looked like a thread in front. Now two things show it, and only until the pattern has been sewn once.
-// The card: the pinned scrap of pattern 1 comes back with three holes, a dotted line and a bar. The needle sews the line, the card turns over, the
-// thread is laid behind, the card turns back, and the bar is full. It uses no hole of the pattern and shows no way through it.
-// The look behind: after a stitch that hangs loose the cloth turns over by itself, as it does after every finished pattern, and turns back: one sees the
-// loose thread where it was sewn, and the dotted lines still bare there, with a pale thread going along each; when the front is up again, the bars of those
-// same places swell. The same after a while without a touch, twenty-five seconds apart at the least (once five seconds after a first right stitch: when it came every few
-// seconds, two blind testers lost a tap to it), and once, shortly, when the first bar is filled. A tap
-// ends it and is done as soon as the front lies there again, for the hole that was seen under the finger, or in the first moments lay there before (hitSeen; until 28 December it was lost while the back was up). (First built as a strip that folded up along the row: a blind
-// tester took it for "a tan drawer that slides over the row".)
+// ---- Washing line, first sewing only. Let the player sew a single bar before asking for the rest.
+// This is only the pencil on the cloth. Every hole still works, the judge still wants the whole line,
+// and the same path (also one loaded from an old save) always gives the same lesson.
 const three = () => cl === 0 && lv === 2 && PR.done <= 2 && mode === 'play' && !cel;
 const FOLD = 460; let fold = null, foldAsk = null, foldEnd = -1e9, foldFull = false, foldN = 0, foldOnce = false;
-const foldLen = f => f.kind === 'full' ? FOLD + 1500 : FOLD + (f.kind === 'loose' ? 900 : 200) + f.gap * (f.n - 1) + 800 + (f.gap ? 1300 : 900); // seen once, the next times are shorter: both places at the same moment
+const foldLen = f => f.kind === 'full' ? FOLD + 1000 : FOLD + (f.kind === 'loose' ? 900 : 200) + f.gap * (f.n - 1) + 800 + (f.gap ? 1300 : 900); // seen once, the next times are shorter: both places at the same moment
 const kindLoose = f => f.kind === 'loose', foldBack = () => fold && fold.k > 0.5; // the other side is up
 function foldAsked(kind, ms) { if (three()) foldAsk = { kind, at: now() + ms, act: lastAct }; }
 function foldOpen(kind) { const bare = stripes(), n = bare.length; if (!three() || flip || lock || show || pic || fold || (!n && kind !== 'full')) return false; fold = { kind, t0: now(), n, bare, gap: kind === 'loose' && foldN++ ? 0 : 800, go: 0, k: 0 }; own = { v: view, t: -1 }; hinted(kind === 'idle' ? 'stripes' : kind === 'full' ? 'fold-full' : 'fold', true); whoosh(); return true; }
@@ -844,36 +854,20 @@ function foldDraw(t, tw) { // on the back, while the cloth shows it: a pale thre
   fold.bare.forEach((p, i) => { const gp = ease((d - (fold.kind === 'loose' ? 900 : 200) - fold.gap * i) / 800), go = 1 - ease((d - foldLen(fold) + 2 * FOLD + 350) / 350); if (gp <= 0.02 || go <= 0.02) return;
     g.globalAlpha = 0.4 * go; g.setLineDash([]); g.lineCap = 'round'; g.strokeStyle = L.floss; g.lineWidth = tw * 1.05; g.beginPath(); threadPath(HX[p[0]], HY[p[0]], HX[p[1]], HY[p[1]], 0, gp); g.stroke(); g.globalAlpha = go; if (gp < 1) { g.fillStyle = L.floss; g.beginPath(); g.arc(lerp(HX[p[0]], HX[p[1]], gp), HY[p[0]], tw * 0.42, 0, 7); g.fill(); } g.globalAlpha = 1; });
 }
-const CARD = 7400; let cardT = -1e9, cardK = 0; // ms: one round of the card
-function cardAt() { // beside the holes where the window is wide, else above them; never over a hole, the strip that folds up, or a sign
-  const a = 74 + safe[0], l = Math.min(...HX) - Math.min(u * 0.3, 40) - 12 - (slim() ? 13 : 24), over = Math.min(...HY) - clamp(u * 0.05, 3.2, 10) - 16 - a;
-  if (l >= 104) { const w = Math.min(l - 8, 280), h = w / 2.15; return { x: (slim() ? 13 : 24) + l / 2, y: LY + (L.h - 1) / 2 * u + Math.min(u * 0.5, 80), w, h }; }
-  const h = clamp(over - 34, 44, 82), w = Math.min(h * 2.15, W - 120); return { x: W / 2, y: a + over - 30 - h / 2 > a + h / 2 ? a + over - 30 - h / 2 : a + over / 2, w, h: w / 2.15 };
-}
-// It is no piece of work: a blind tester on a telephone sewed on it for ten taps. A tap or a pull on it makes it step back for five seconds, and the four holes of the real line answer with rings, all at once.
-let cardTap = -1e9; const onCard = (x, y) => { if (!three() || view || cardT < 0 || cardT > now()) return false; const c = cardAt(); return Math.abs(x - c.x) < c.w / 2 + 6 && Math.abs(y - c.y) < c.h / 2 + 6; };
-function cardShow(t) {
-  if (!three()) { cardT = -1e9; return; } if (cardT < 0) cardT = t + 350; if (view) return;
-  const ta = t - cardTap, al = ease((t - cardT) / 400) * (1 - 0.72 * ease(ta / 200) * (1 - ease((ta - 5000) / 700))); if (al <= 0) return;
-  if (ta < 2200) [...new Set(L.F.concat(L.B).flat())].forEach(i => { g.strokeStyle = 'rgba(20,110,128,' + 0.8 * Math.min(1, (2200 - ta) / 500) + ')'; g.lineWidth = 3; g.setLineDash([]); g.beginPath(); g.arc(HX[i], HY[i], clamp(u * 0.05, 3.2, 10) + 7 + Math.min(u * 0.16, 14) * Math.abs(Math.sin(ta / 350)), 0, 7); g.stroke(); });
-  const { x, y, w, h } = cardAt(), ink = '#146e80', d = ((t - cardT) % CARD) / 1000, n = Math.round(w / 9), m = Math.round(h / 9), X = i => (i - 1) * w * 0.33, hy = h * 0.1, r = clamp(h * 0.042, 2.6, 5), tw = clamp(h * 0.09, 5, 11);
-  const go = 1 - ease((d - 6.7) / 0.5), one = ease((d - 0.6) / 0.9), two = ease((d - 2.6) / 1.1), turn = clamp((d - 1.7) / 0.6, 0, 1) - clamp((d - 4.1) / 0.6, 0, 1), an = (turn < 0.5 ? 2 * turn * turn : 1 - 2 * (1 - turn) * (1 - turn)) * Math.PI, c = Math.cos(an), back = c < 0; cardK = d;
-  g.save(); g.globalAlpha = al; g.translate(x, y); g.rotate(-0.04); g.scale(Math.abs(c) < 0.015 ? 0.015 : c, 1); const lift = Math.sin(an); if (lift > 0) g.scale(1 + 0.05 * lift, 1 + 0.05 * lift);
-  g.beginPath(); const edge = (ax, ay, bx, by, k, nx, ny) => { for (let i = 0; i < k; i++) { g.lineTo(lerp(ax, bx, i / k), lerp(ay, by, i / k)); g.lineTo(lerp(ax, bx, (i + 0.5) / k) + nx * 4, lerp(ay, by, (i + 0.5) / k) + ny * 4); } };
-  edge(-w / 2, -h / 2, w / 2, -h / 2, n, 0, 1); edge(w / 2, -h / 2, w / 2, h / 2, m, -1, 0); edge(w / 2, h / 2, -w / 2, h / 2, n, 0, -1); edge(-w / 2, h / 2, -w / 2, -h / 2, m, 1, 0); g.closePath();
-  g.save(); g.shadowColor = 'rgba(60,40,15,.38)'; g.shadowBlur = 9 + 10 * lift; g.shadowOffsetX = 2; g.shadowOffsetY = 4 + 5 * lift; g.fillStyle = back ? '#bcd3cf' : '#dbe9e6'; g.fill(); g.restore(); g.strokeStyle = 'rgba(20,110,128,.35)'; g.lineWidth = 1; g.setLineDash([]); g.stroke();
-  // the same marks as on the cloth: dots where the thread is wanted on the side one sees, a bar where it is wanted on the other
-  const dots = (i, j) => { g.lineCap = 'round'; g.strokeStyle = PENCIL; g.lineWidth = Math.max(2, tw * 0.32); g.setLineDash([0.1, g.lineWidth * 2.3]); g.beginPath(); g.moveTo(X(i) + r + 4, hy); g.lineTo(X(j) - r - 3, hy); g.stroke(); g.setLineDash([]); };
-  const bar = (i, j) => { g.lineCap = 'butt'; g.setLineDash([w * 0.026, w * 0.0145]); g.lineWidth = tw * 1.9; g.strokeStyle = 'rgba(86,146,200,.5)'; g.beginPath(); g.moveTo(X(i) + r + 2, hy); g.lineTo(X(j) - r - 2, hy); g.stroke(); g.setLineDash([]); };
-  const under = (i, j, k) => { if (k <= 0) return; const e = lerp(X(i) + r + 2, X(j) - r - 2, k); g.lineCap = 'butt'; g.strokeStyle = mix(ink, '#dbe9e6', 0.2, 0.5); g.lineWidth = tw * 1.35; g.beginPath(); g.moveTo(X(i) + r + 2, hy); g.lineTo(e, hy); g.stroke(); g.strokeStyle = mix(ink, '#062a33', 0.3, 0.6); g.lineWidth = Math.max(2, tw * 0.34); g.setLineDash([g.lineWidth * 1.3, g.lineWidth * 2.2]); g.beginPath(); g.moveTo(X(i) + r + 2, hy); g.lineTo(e, hy); g.stroke(); g.setLineDash([]); };
-  if (back) { bar(0, 1); dots(1, 2); } else { dots(0, 1); bar(1, 2); }
-  g.fillStyle = '#463c31'; for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(X(i), hy, r, 0, 7); g.fill(); }
-  g.globalAlpha = al * go;
-  if (back) { under(0, 1, one); if (two > 0) floss(X(1), hy, X(2), hy, ink, tw, 0, two); } else { if (one > 0) floss(X(0), hy, X(1), hy, ink, tw, 0, one); under(1, 2, two); }
-  const f = clamp((d - 4.75) / 0.9, 0, 1); if (f > 0 && f < 1) { g.strokeStyle = mix(ink, '#ffffff', 0.2, 0.8 * (1 - f)); g.lineWidth = 2.4; g.beginPath(); const q = tw * (0.9 + f * 1.3); g.rect(X(1) + r - q * 0.4, hy - q, X(2) - X(1) - 2 * r + q * 0.8, 2 * q); g.stroke(); } // turned back: this bar is full now
-  const at = d < 2.6 ? lerp(X(0), X(1), one) : lerp(X(1), X(2), two), ou = u, below = back ? d < 2.45 : d > 1.62 && d < 4.75; u = 1; const k = clamp(h / 105, 0.55, 1.15); if (Math.abs(c) > 0.3) { g.translate(at, hy); g.scale(back ? -k : k, k); needle(0, 0, !below, ink, t); } u = ou; g.restore();
-  // the pin
-  g.save(); g.globalAlpha = al; g.translate(x, y - h * 0.38); g.fillStyle = 'rgba(60,40,15,.28)'; g.beginPath(); g.arc(1.5, 3, 4.6, 0, 7); g.fill(); g.fillStyle = '#0f5563'; g.beginPath(); g.arc(0, 0, 4.8, 0, 7); g.fill(); g.fillStyle = '#2b98ab'; g.beginPath(); g.arc(0, 0, 3.9, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.arc(-1.3, -1.3, 1.2, 0, 7); g.fill(); g.restore();
+function washing() {
+  // A turn by hand always shows the whole back. In the automatic glimpse show just what was sewn.
+  if (!three() || (view && fold?.kind !== 'full') || J.solved) return null;
+  const [left, middle, right] = L.F;
+  // Start at the left of the only visible stretch. Accept the reflection too. Once off course,
+  // show the whole pattern: don't conceal the reason a stitch is hanging loose.
+  const pair = path[0] === left[1] ? left : right;
+  const [inner, outer] = pair === right ? right : [left[1], left[0]];
+  if (path.length && (first || path[0] !== inner || (path.length >= 2 && path[1] !== outer))) return null;
+  if (path.length <= 2) return { mark: pair, ring: path.length === 1 ? outer : inner };
+  if (path.length !== 3 || path[2] !== inner) return null;
+  // Don't offer a fresh target and then move it under the hand. The first return is shown on
+  // the back; the single dotted bridge comes into sight as the cloth comes home.
+  return { mark: foldAsk?.kind === 'full' || fold ? pair : middle, ring: -1 };
 }
 // Every tap answers at once and always the same way: a ring opens where it fell and the needle sounds at that moment, not after a wait
 // that grew with the length of the stitch. A tap that comes while the cloth is turning is kept for after the turn, but it is heard and seen at once.
@@ -882,11 +876,15 @@ const ripple = (x, y, soft) => { taps.push({ x, y, t: now(), soft }); if (taps.l
 function tapHole(h, o = {}) {
   if (mode !== 'play') return;
   if (show && !nextUp() && hurry()) return; if (!show) putOff();
-  if (lock || flip || fold) { if (o.from !== undefined) ripple(HX[o.from], HY[o.from]); ripple(HX[h], HY[h]); pluck(pitch(h), 0, 0.22, true); later({ k: 'hole', h, lv, from: o.from }); return; }
+  // A press that began in an automatic look must stay a sewing action through pointer-up
+  // and through the queue, even if the look has ended or an earlier press moved the needle.
+  const sewOnly = o.sewOnly || looking();
+  if (selfFrom !== null && !flip && !fold) turnBack();
+  if (lock || flip || fold) { if (o.from !== undefined) ripple(HX[o.from], HY[o.from]); ripple(HX[h], HY[h]); pluck(pitch(h), 0, 0.22, true); later({ k: 'hole', h, lv, from: o.from, sewOnly }); return; }
   if (pic) return picAnswer(o.heard ? -1 : h);
-  if (path.length && h === path[path.length - 1] && now() - Math.max(stitchT, backT) < TWICE) { if (!o.heard) ripple(HX[h], HY[h]); return; } // the second half of a double click takes nothing out again
+  if (path.length && h === path[path.length - 1] && (sewOnly || now() - Math.max(stitchT, backT) < TWICE)) { if (!o.heard) ripple(HX[h], HY[h]); return; } // the second half of a double click takes nothing out again
   lastAct = now(); acted(path.length && h === path[path.length - 1] ? 'unpick' : 'hole ' + h);
-  const back = lostOnK && lostOnK === lostK ? lostV : null; if (back !== null && back >= 0 && h === path[back]) return takeBack(back);
+  const back = lostOnK && lostOnK === lostK ? lostV : null; if (!sewOnly && back !== null && back >= 0 && h === path[back]) return takeBack(back);
   if (!o.heard) ripple(HX[h], HY[h]);
   const at = ct() + (o.after || 0); // a drag makes two taps in one moment: the second sounds a moment later
   if (!path.length) { path = [h]; first = view; cutKeep = null; if (!o.heard) pluck(pitch(h), at, 0.22, true); stitchT = now(); }
@@ -929,7 +927,7 @@ function restart() {
   if (mode === 'play' && unpic()) { zip(0, 0.3, true, true); return; }
   if (lock || flip || mode !== 'play' || !path.length) return; lastAct = now(); acted('cut'); cutKeep = { path: path.slice(), first, end: cutEnd() }; gone = { st: J.st, t: now() }; path = []; unpickT = now(); LG.undos[lv]++; zip(0, 0.3, true, true); afterMove(false); }
 function afterMove(made) {
-  owed = false; J = judge(L, path, first); persist();
+  selfFrom = null; owed = false; J = judge(L, path, first); persist();
   if (!made || path.length < 2) return;
   const T = targets(L), gs = gap();
   if (gs && view === 0 && J.st.indexOf(gs) === J.st.length - 2) peekAt = now() + 420; // the needle has just gone on past it
@@ -944,7 +942,7 @@ function afterMove(made) {
 // ---- the show after the last stitch: the other side once, the picture, the next cloth. Any click or key hurries it: before the picture the
 // turns go quickly (or are left out); during the picture the first click finishes it and the next one goes on. No click does nothing.
 let show = null;
-function startFlip(mid, then, dur) { flip = { t0: now(), dur: dur || (show && show.fast ? 240 : 600), mid, then, swapped: false }; own = null; whoosh(); if (queued.length && !show) quickTurn(); }
+function startFlip(mid, then, dur) { selfFrom = null; flip = { t0: now(), dur: dur || (show && show.fast ? 240 : 600), mid, then, swapped: false }; own = null; whoosh(); if (queued.length && !show) quickTurn(); }
 function hurryFlip() { if (flip && !flip.pull && flip.dur > 260) { const p = (now() - flip.t0) / flip.dur; flip.dur = 260; flip.t0 = now() - p * 260; } }
 function look() {
   if (cl === 2) return view ? startFlip(null, celebrate) : celebrate(); // both sides are shown beside each other afterwards
@@ -961,7 +959,7 @@ function hurry() {
 // The first time the cloth is turned by hand on a striped pattern not yet sewn, the stripes are shown once from that side too: there they
 // stand for the stitches of the front. (An inspector read them as "wanted behind" until pattern 5; that is true only with the front up.)
 let turnLesson = false, turnLessonAt = 0;
-function turned() { lastAct = now(); acted('turn'); flippedByHand = true; endT = 0; if (mode === 'play') { LG.flips[lv]++; if (!turnLesson && L.B && PR.done <= lv) turnLessonAt = now() + 1500; } }
+function turned() { selfFrom = null; lastAct = now(); acted('turn'); flippedByHand = true; endT = 0; if (mode === 'play') { LG.flips[lv]++; if (!turnLesson && L.B && PR.done <= lv) turnLessonAt = now() + 1500; } }
 function handFlip() {
   if (show && hurry()) return;
   if (mode === 'res') return;
@@ -986,7 +984,7 @@ function celebrate() {
 function runQueued(q) { // what was asked for during a turn, now that the cloth lies still
   if (q.k === 'flip') handFlip(); else if (q.k === 'mark') goto(q.i); else if (q.k === 'day') daySign();
   else if (mode !== 'play' || q.lv !== lv) return;
-  else if (q.k === 'hole') { if (q.h >= HX.length) return; const two = q.from !== undefined && q.from < HX.length && !path.length; if (two) tapHole(q.from, { heard: true }); tapHole(q.h, { heard: true }); } else if (q.k === 'undo') unpick(); else if (q.k === 'cut') restart();
+  else if (q.k === 'hole') { if (q.h >= HX.length) return; const two = q.from !== undefined && q.from < HX.length && !path.length; if (two) tapHole(q.from, { heard: true, sewOnly: q.sewOnly }); tapHole(q.h, { heard: true, sewOnly: q.sewOnly }); } else if (q.k === 'undo') unpick(); else if (q.k === 'cut') restart();
 }
 // The other cloth is laid on the table as it was left: the one that lies there slides off to one side, the other comes in from the other side.
 function enter(c, d) {
@@ -1121,11 +1119,14 @@ cv.addEventListener('pointerdown', e => {
   if (e.button > 0) return; kbd = held = false;
   try { cv.setPointerCapture(e.pointerId); cv.focus({ preventScroll: true }); } catch (er) {}
   const [x, y] = world(e); ptr.x = x; ptr.y = y; ptr.in = true; ptr.px = ptr.qx = scr(e); ptr.py = y; ptr.down = { ...(hitSeen(ptr.px, y) || { k: 'none' }) }; ptr.moved = false; e.preventDefault();
-  const k = ptr.down.k; ptr.on = L; ptr.up = turning() ? (early() ? own.v : drawn.v) : view; ptr.turn = turning(); ptr.show = !!show; if (!show && k !== 'snd' && k !== 'none') putOff();
+  const k = ptr.down.k; ptr.on = L; ptr.up = turning() ? (early() ? own.v : drawn.v) : view; ptr.auto = looking(); ptr.turn = turning() || ptr.auto; ptr.show = !!show; if (!show && k !== 'snd' && k !== 'none') putOff();
   if (ptr.turn && !bk && k !== 'snd' && (!show || (nextUp() && k === 'hole'))) {
-    if (fold) lastAct = now(); if (!flip || !flip.self || !early() || k === 'none') quickTurn(); else if (k === 'flip') { handFlip(); ptr.down = { k: 'done' }; } else turnBack(); }
+    if (fold) lastAct = now();
+    if (selfFrom !== null && (!flip || flip.self) && (k === 'hole' || k === 'none')) turnBack();
+    else if (!flip || !flip.self || !early()) quickTurn();
+    else if (k === 'flip') { handFlip(); ptr.down = { k: 'done' }; } else turnBack(); }
   // the folded corner is taken hold of: from here the cloth follows the hand, and turns over when it is pulled across
-  if (ptr.down.k === 'flip' && (W - x) + (H - y) < ctl().corner * 1.45 && !lock && !flip && !fold && !show && mode !== 'name' && mode !== 'res') { flip = { pull: true, held: true, a: 0, swapped: false, gx: scr(e), moved: false }; ptr.down = { k: 'pull' }; }
+  if (ptr.down.k === 'flip' && (W - x) + (H - y) < ctl().corner * 1.45 && !lock && !flip && !fold && !show && mode !== 'name' && mode !== 'res') { selfFrom = null; flip = { pull: true, held: true, a: 0, swapped: false, gx: scr(e), moved: false }; ptr.down = { k: 'pull' }; }
 });
 cv.addEventListener('pointermove', e => {
   const [x, y] = world(e); ptr.x = x; ptr.y = y; ptr.in = true; ptr.qx = scr(e);
@@ -1155,7 +1156,6 @@ cv.addEventListener('pointerup', e => {
   if (across && d.k === 'flip' && !stayed && !show && !bk) { handFlip(); return; } // the corner taken hold of and pulled before the cloth lay still
   if (bk && !(t && ['snd', 'day', 'mark'].includes(t.k))) { ripple(x, y, true); hurryBack(); return; }
   if (mode === 'res' && hurryRes() && (!t || t.k === 'swatch')) return; // while the thread is being laid out a tap on the picture only finishes that
-  if (!t && !(across && ptr.up) && onCard(x, y)) { cardTap = now(); ripple(x, y, true); pluck(pitch(L.F[0][0]), 0, 0.12, true); return; }
   if (!t) { ripple(x, y, true); if (pic && mode === 'play' && !flip && !lock) return picAnswer(-1); if (leadOpen() && !leadStay && !flip && t0Wall() > 900) leadHurry(); else if (glow && glowAge(now()) < glowLen()) glow.t0 = now() - glowLen(); else hurryFlip(); return; } // a tap on bare cloth is no stitch, but it is seen
   const dragged = ptr.moved && !stayed && !(d.k === 'hole' && t.k === 'hole' && d.h === t.h); // pressed in one place, let go in another
   if (t.k === 'hole') { // a drag from one hole to another on an empty cloth is a first stitch: needle up where the drag began, down where it ended
@@ -1163,7 +1163,8 @@ cv.addEventListener('pointerup', e => {
     if (pic && (dragged || d.k !== 'hole')) { ripple(x, y, true); return; } // a finished picture is taken out by a tap on a hole, never by a pull across it
     if (path.length && t.h === path[path.length - 1] && (dragged || (t.off === undefined ? Math.hypot(x - HX[t.h], y - HY[t.h]) : t.off) > Math.max(20, Math.min(u * 0.2, 44)))) { ripple(x, y, true); return; } // the needle carried out and brought home again unpicks nothing
     const two = d.k === 'hole' && d.h !== t.h && !path.length && mode === 'play' && !lock && !flip && !fold; if (two) tapHole(d.h);
-    if (d.k === 'hole' || d.k === 'none') tapHole(t.h, two ? { after: 0.09 } : dragged && d.k === 'hole' && ptr.on === L ? { from: d.h } : {}); return; }
+    if (d.k === 'hole' || d.k === 'none') tapHole(t.h, { sewOnly: ptr.auto, after: two ? 0.09 : 0,
+      from: !two && dragged && d.k === 'hole' && ptr.on === L ? d.h : undefined }); return; }
   if (t.k === 'show' && !dragged) { scrapT = now(); ripple(x, y, true); pluck(pitch(L.F[0][0]), 0, 0.12, true); return; }
   if (t.k !== d.k) return;
   if (t.k === 'lead') { if (leadOpen()) leadGo(); else other(); return; }
@@ -1194,7 +1195,15 @@ addEventListener('keydown', e => {
     kbd = true;
     if (kc < 0 || kc >= HX.length) kc = path.length ? path[path.length - 1] : (L.F[0] ? L.F[0][0] : 0);
     else kc = navFrom(kc, dir);
-  } else if ((k === 'Enter' || k === ' ') && mode === 'play') { wake(); kbd = true; if (kc < 0) kc = path.length ? path[path.length - 1] : (L.F[0] ? L.F[0][0] : 0); else tapHole(kc); }
+  } else if ((k === 'Enter' || k === ' ') && mode === 'play') { wake(); kbd = true; if (kc < 0) kc = path.length ? path[path.length - 1] : (L.F[0] ? L.F[0][0] : 0); else {
+    // The cursor names a hole, not a screen position. Only if it is on the needle
+    // is there a reason to consider the other face at that position.
+    if (looking() && kc === path[path.length - 1]) {
+      const x = W / 2 + (HX[kc] - W / 2) * drawn.s * (drawn.v ? -1 : 1);
+      const alt = hitSeen(x, HY[kc]); if (alt?.k === 'hole') kc = alt.h;
+    }
+    tapHole(kc);
+  } }
   else if ((k === 'Enter' || k === ' ') && mode === 'end') { wake(); if (hurryBack()) {} else if (leadOpen() && !view) leadHurry(); else handFlip(); }
   else if (k === 'Backspace' || k === 'z' || k === 'Z' || k === 'u' || k === 'U') { wake(); unpick(); }
   else if (k === 'r' || k === 'R') { wake(); restart(); }
@@ -1492,6 +1501,8 @@ function field(t) {
     if (kbd && kc >= 0 && kc < HX.length) { const r = hr + 12; g.strokeStyle = PENCIL; g.lineWidth = 1.6; g.setLineDash([4, 3]); g.strokeRect(HX[kc] - r, HY[kc] - r, 2 * r, 2 * r); g.setLineDash([]); }
     return;
   }
+  const part = washing();
+  const visible = p => !part || (part.mark[0] === p[0] && part.mark[1] === p[1]);
   const grow = cel ? (t - cel.t0) / GROW : 0, mvp = cel ? (t - cel.t0 - GROW - 150) / 1000 : 0, X = x => LX + x * u, Y = y => LY + y * u;
   if (cel) g.globalAlpha = 1 - ease(grow * 2);
   const att = clamp(1 - (t - attention) / 2600, 0, 1), blink = att > 0 ? 0.5 + 0.5 * Math.sin((t - attention) / 110) : 0;
@@ -1500,7 +1511,7 @@ function field(t) {
   // All of them in one stroke: where seven crossed, the pale blue added up to dark knots. And wider than the thread: a stitch lying on a
   // stripe in front left a hair's breadth of it, and a line looked the same whether its other side was sewn or missing.
   if (T[other] && !foldBack()) { g.lineCap = 'butt'; g.setLineDash([11, 6]); g.lineWidth = tw + 10 + hint * 4; g.strokeStyle = 'rgba(86,146,200,' + (0.36 + hint * 0.5) + ')'; g.beginPath();
-    const open = (other ? L.B : L.F).filter(p => !J.covered[other].has(ek(p[0], p[1])));
+    const open = (other ? L.B : L.F).filter(p => visible(p) && !J.covered[other].has(ek(p[0], p[1])));
     for (const p of open) { const [ax, ay, bx, by] = whole(p[0], p[1], hr + 3); g.moveTo(ax, ay); g.lineTo(bx, by); }
     if (!tangled(other)) g.stroke();
     else open.forEach((p, i) => { // where stripes cross, each lies over the one before with a strip of bare linen along both its edges, so that every one can be followed from hole to hole (at the present seven of them melted into one patch)
@@ -1540,7 +1551,7 @@ function field(t) {
   if (cl === 0 && lv === 0 && view === 0 && (PR.done === 0 || (cel && cel.grew))) { g.globalAlpha = cel ? 1 - ease(grow * 2) : 1; sketch(L, X, Y, u); g.globalAlpha = 1; }
   // marks of this side, in pencil
   if (T[view]) for (const p of (view ? L.B : L.F)) {
-    const key = ek(p[0], p[1]); if (J.covered[view].has(key)) continue;
+    const key = ek(p[0], p[1]); if (!visible(p) || J.covered[view].has(key)) continue;
     const [ax, ay, bx, by] = seg(p[0], p[1], hr + 5);
     g.lineCap = 'round'; g.setLineDash([0.1, 7.4]); g.lineWidth = 3.1 + blink * 2.2; g.strokeStyle = blink ? mix(PENCIL, '#c0281c', blink * 0.9) : PENCIL; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
   }
@@ -1626,13 +1637,13 @@ function field(t) {
     // beside the first row of holes. (Every pattern after the first opened with dotted lines and nothing else.)
     const over = !kbd && ptr.in && !ptr.down ? hit(ptr.x, ptr.y) : null, onCloth = ptr.x > 24 && ptr.x < W - 24 && ptr.y > 64 + safe[0] && ptr.y < H - 64 - safe[2]; // over a sign, the corner, the row of marks or the frame the hand holds no needle
     if (!kbd && ptr.in && !ptr.down && onCloth && (!over || over.k === 'hole')) { const hh = holeAt(ptr.x, ptr.y); needle(hh >= 0 ? HX[hh] : ptr.x, hh >= 0 ? HY[hh] : ptr.y, true, L.floss, t); }
-    else if (!ptr.down) { let i0 = 0; if (scrapOn()) i0 = L.F[0][0]; else for (let i = 1; i < HX.length; i++) if (HY[i] < HY[i0] - 1 || (Math.abs(HY[i] - HY[i0]) <= 1 && HX[i] < HX[i0])) i0 = i; needle(HX[i0] - clamp(u * 0.2, 14, 40), HY[i0] - clamp(u * 0.3, 24, 70), true, L.floss, t, -0.2); }
+    else if (!ptr.down) { let i0 = 0; if (part) i0 = part.ring; else if (scrapOn()) i0 = L.F[0][0]; else for (let i = 1; i < HX.length; i++) if (HY[i] < HY[i0] - 1 || (Math.abs(HY[i] - HY[i0]) <= 1 && HX[i] < HX[i0])) i0 = i; needle(HX[i0] - clamp(u * 0.2, 14, 40), HY[i0] - clamp(u * 0.3, 24, 70), true, L.floss, t, -0.2); }
   }
   // after an unpicking, on an empty cloth left alone for six seconds: rings on the holes where this pattern can be begun, if this is their side
-  const ringOn = !!L.start && !path.length && !flip && !lock && LG.undos[lv] >= 1 && t - lastAct > (three() ? 3000 : 6000) && L.start.some(s => s[1] === view);
+  const ringOn = !part && !!L.start && !path.length && !flip && !lock && LG.undos[lv] >= 1 && t - lastAct > (three() ? 3000 : 6000) && L.start.some(s => s[1] === view);
   hinted('ring', ringOn);
   if (ringOn) for (const s of L.start) if (s[1] === view) lookHere(HX[s[0]], HY[s[0]], hr + 9, t);
-  if (scrapOn() && view === 0) scrap(t); cardShow(t);
+  if (scrapOn() && view === 0) scrap(t);
   // A quiet pointer for the first stitches of the first pattern, until it has been sewn once: the hole where a right stitch can end, or, with the
   // needle under the cloth, the nearest end of a mark still bare. It no longer needs the one beginning the needle showed: begun at any mark, it follows.
   // A knot or a needle left where no right stitch can begin gets the ring itself after a moment: a tap there takes the last step back, and on an
@@ -1648,6 +1659,12 @@ function field(t) {
     if (h >= 0) { const r = hr + 9 + 5 * (0.5 + 0.5 * Math.sin(t / 300)) + (t - scrapT < 1500 ? u * 0.22 * Math.abs(Math.sin((t - scrapT) / 240)) * (1 - (t - scrapT) / 1500) : 0);
       if (path.length > 1 && !own && nextSide(path, first) === 1) { const [ax, ay, bx, by] = seg(last, h, hr + 12); g.lineCap = 'round'; g.strokeStyle = mix(L.floss, '#eae1cf', 0.25, 0.5); g.lineWidth = Math.max(2.4, tw * 0.3); g.setLineDash([g.lineWidth * 1.4, g.lineWidth * 2.4]); g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); g.setLineDash([]); } // the way behind the cloth, as a stitch there would show
       g.strokeStyle = mix(L.floss, '#ffffff', 0.15, own ? 0.9 : 0.75); g.lineWidth = own ? 3 : 2.2; g.beginPath(); g.arc(HX[h], HY[h], r, 0, 7); g.stroke(); }
+  }
+  // Same invitation as on the train. Just the first trip out and home. No ring over the
+  // bridge, nor for the far bar (where the back stitch must now come FIRST).
+  if (part && part.ring >= 0 && !lock && !flip && !fold) {
+    lookAt = part.ring;
+    lookHere(HX[lookAt], HY[lookAt], hr + 10, t);
   }
   // the ring that answers each tap
   for (const p of taps) { const age = (t - p.t) / (p.soft ? 380 : 420); if (p.soft) { if (age >= 0 && age < 1) { g.strokeStyle = 'rgba(111,101,88,' + 0.5 * (1 - age) + ')'; g.lineWidth = 1.6; g.beginPath(); g.arc(p.x, p.y, 5 + ease(age) * 13, 0, 7); g.stroke(); } } else ring(p.x, p.y, hr + 2, age, L.floss); }
@@ -2022,7 +2039,7 @@ function frame() {
   if (mode === 'play' && t - lastAct > 6000 && t - peekT > 7000 && !peekAt) peek(t);
   if (lessonAt && t >= lessonAt) { lessonAt = 0; if (!path.length) lesson(t, true); }
   if (turnLessonAt && t >= turnLessonAt && !flip && !lock && !show) { turnLessonAt = 0; if (mode === 'play' && view === 1 && t - lastAct > 1000) { lesson(t, true); if (lessonT === t || fold) { turnLesson = true; hinted('stripes-back', true); } } }
-  if (three() && !LG.undos[lv] && path.length === 2 && J.st[0].q === 'good' && t - lastAct > 5000 && !foldOnce && !view && foldOpen('idle')) foldOnce = true;
+  if (three() && !LG.undos[lv] && path.length === 2 && J.st[0].q === 'good' && t - lastAct > 5000 && !foldOnce && !view && !washing() && foldOpen('idle')) foldOnce = true;
   if (mode === 'play' && lost() === null && PR.done <= lv && t - lastAct > (three() && !path.length ? 18000 : 10000) && t - lessonT > 10000 && t - foldEnd > 25000) lesson(t, false);
   if (lessonT > 0 && !lessonEnd && lastAct > lessonT) lessonEnd = lastAct;
   // one side looks finished and nothing is wrong, but marks of the other side are still bare: they blink through the cloth again while the player waits
@@ -2032,7 +2049,7 @@ function frame() {
     let a = flip.a; const over = !flip.held && t - flip.t0 >= flip.dur;
     if (!flip.held) a = over ? flip.a1 : lerp(flip.a0, flip.a1, ease((t - flip.t0) / flip.dur)); flip.at = a;
     const sw = a > Math.PI / 2; if (sw !== flip.swapped) { flip.swapped = sw; view ^= 1; LOG.view = view; }
-    if (over) { const f = flip; flip = null; if (f.a1 > 1) turned(); afterFlip(); }
+    if (over) { const f = flip; flip = null; selfFrom = null; if (f.a1 > 1) turned(); afterFlip(); }
     else { sx = Math.max(0.004, Math.abs(Math.cos(a))); shade = Math.sin(a); }
   } else if (flip && flip.slide) { // the other cloth: this one slides off the table, that one slides on from the other side
     const p = (t - flip.t0) / flip.dur, d = flip.slide;
@@ -2085,7 +2102,7 @@ window.__sound = async () => {
   return { seconds: secs, peak: Math.max(...secs.map(x => x.peak)) };
 };
 window.__kc = () => kc;
-window.__look = () => { const t = now(), ld = t - liftT; return { card: three() && !view && t > cardT + 400 ? { ...cardAt(), at: +cardK.toFixed(2) } : null, tapped: t - cardTap < 5000, fold: fold ? { kind: fold.kind, k: +fold.k.toFixed(3) } : null, peek: +peekAmt(t).toFixed(3), lesson: +lessonAmt(t).toFixed(3), endlift: ld > 0 && ld < 2400, ring: lookAt, taps: taps.filter(p => t - p.t < 420).length, queued: queued.length ? (q => q.k === 'hole' ? q.h : q.k)(queued[queued.length - 1]) : -1, pic, lost: lostOnK && lostOnK === lostK ? lostV : null, back: bk ? 1 : 0, light: glow ? +clamp(glowAge(t) / glowLen(), 0, 1).toFixed(3) : -1, lightAt: glow && glow.i !== undefined ? glow.i : -1, gauge: cl === 2 && mode === "play" ? [...gaugeAt(), gaugeY(), (gaugeAt()[1] - gaugeAt()[0]) / (L.best * gaugeRoom())].map(v => +v.toFixed(1)) : null, u: +u.toFixed(1), floss: L.floss, first, dusk: +dusk.toFixed(2), show: show ? show.stage : -1, nag: t - nagT < 2600, pulled: flip && flip.pull ? +flip.a.toFixed(2) : -1, room: Math.round(liftRoom()), dayShare: cl === 2 && J.solved && behind(L, path, first) - L.best <= 1e-3 ? 1 : 0, lead: lead ? 1 : leadOpen() ? (leadStay ? 2 : 3) : 0, leadAt: mode === 'end' && cl === 0 && hasOther() ? [W - 24, leadY()] : null, way: mode === 'end' ? wayP.map(q => q.map(Math.round)) : [], wall: mode === 'end' ? wallC.map(c => c.slice(0, 4).map(Math.round)) : [],  tail: !!tail, tied: allDone() && t - tieT > 2000, scrap: scrapOn() && !view ? scrapAt() : null, path: path.length, kept: Object.keys(PR.keep).length, needleGap: path.length > 1 ? +needleGap.toFixed(2) : 9, ptr: [ptr.in ? 1 : 0, Math.round(ptr.x), Math.round(ptr.y)], drag: dragNow && !!(ptr.down && ptr.moved) }; }; // proof tools: what the cloth is showing now
+window.__look = () => { const t = now(), ld = t - liftT; return { fold: fold ? { kind: fold.kind, k: +fold.k.toFixed(3) } : null, peek: +peekAmt(t).toFixed(3), lesson: +lessonAmt(t).toFixed(3), endlift: ld > 0 && ld < 2400, ring: lookAt, taps: taps.filter(p => t - p.t < 420).length, queued: queued.length ? (q => q.k === 'hole' ? q.h : q.k)(queued[queued.length - 1]) : -1, pic, lost: lostOnK && lostOnK === lostK ? lostV : null, back: bk ? 1 : 0, light: glow ? +clamp(glowAge(t) / glowLen(), 0, 1).toFixed(3) : -1, lightAt: glow && glow.i !== undefined ? glow.i : -1, gauge: cl === 2 && mode === "play" ? [...gaugeAt(), gaugeY(), (gaugeAt()[1] - gaugeAt()[0]) / (L.best * gaugeRoom())].map(v => +v.toFixed(1)) : null, u: +u.toFixed(1), floss: L.floss, first, dusk: +dusk.toFixed(2), show: show ? show.stage : -1, nag: t - nagT < 2600, pulled: flip && flip.pull ? +flip.a.toFixed(2) : -1, room: Math.round(liftRoom()), dayShare: cl === 2 && J.solved && behind(L, path, first) - L.best <= 1e-3 ? 1 : 0, lead: lead ? 1 : leadOpen() ? (leadStay ? 2 : 3) : 0, leadAt: mode === 'end' && cl === 0 && hasOther() ? [W - 24, leadY()] : null, way: mode === 'end' ? wayP.map(q => q.map(Math.round)) : [], wall: mode === 'end' ? wallC.map(c => c.slice(0, 4).map(Math.round)) : [],  tail: !!tail, tied: allDone() && t - tieT > 2000, scrap: scrapOn() && !view ? scrapAt() : null, path: path.length, kept: Object.keys(PR.keep).length, needleGap: path.length > 1 ? +needleGap.toFixed(2) : 9, ptr: [ptr.in ? 1 : 0, Math.round(ptr.x), Math.round(ptr.y)], drag: dragNow && !!(ptr.down && ptr.moved) }; }; // proof tools: what the cloth is showing now
 window.__film = { // film tool only: start half way through a turn; how far a turn is; turn to the name
   flipIn() { flip = { t0: now() - 300, dur: 600, mid: null, then: null, swapped: true }; },
   flipP() { return flip ? (now() - flip.t0) / flip.dur : -1; },
