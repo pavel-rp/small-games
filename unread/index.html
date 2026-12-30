@@ -540,7 +540,7 @@ function makeSound(ac,dest){
   for(i=0;i<d.length;i++)d[i]=Math.random()*2-1;
   function noise(loop){var s=ac.createBufferSource();s.buffer=nb;s.loop=!!loop;return s;}
   function T(at){return ac.currentTime+(at||0)+0.01;}
-  function env(g,t,a,peak,dur){g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(Math.max(peak,0.0002),t+a);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);}
+  function env(g,t,a,peak,dur){g.gain.value=0.0001;g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(Math.max(peak,0.0002),t+a);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);}
   // beds
   var wind=noise(true),wf=ac.createBiquadFilter(),wg=ac.createGain();wf.type='bandpass';wf.frequency.value=420;wf.Q.value=0.6;wg.gain.value=0.035;
   wind.connect(wf);wf.connect(wg);wg.connect(master);wind.start();
@@ -570,16 +570,16 @@ function makeSound(ac,dest){
     os.type='sawtooth';os.frequency.setValueAtTime(500*p,t);os.frequency.linearRampToValueAtTime(430*p,t+0.42);
     vb.frequency.value=11;vgn.gain.value=34;vb.connect(vgn);vgn.connect(os.frequency);
     f.type='bandpass';f.frequency.value=1150;f.Q.value=2.2;os.connect(f);f.connect(g);g.connect(master);
-    g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.04);g.gain.setValueAtTime(vol,t+0.3);g.gain.exponentialRampToValueAtTime(0.0001,t+0.48);
+    g.gain.value=0.0001;g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.04);g.gain.setValueAtTime(vol,t+0.3);g.gain.exponentialRampToValueAtTime(0.0001,t+0.48);
     os.start(t);vb.start(t);os.stop(t+0.5);vb.stop(t+0.5);};
   o.thunder=function(vol,at,crack){if(crack)vol*=CRACK;var s=noise(),f=ac.createBiquadFilter(),g=ac.createGain(),t=T(at);f.type='lowpass';
     f.frequency.setValueAtTime(crack?1500:260,t);f.frequency.exponentialRampToValueAtTime(70,t+2.8);
-    g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+(crack?0.02:0.5));g.gain.exponentialRampToValueAtTime(0.0001,t+3.8);
+    g.gain.value=0.0001;g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+(crack?0.02:0.5));g.gain.exponentialRampToValueAtTime(0.0001,t+3.8);
     s.connect(f);f.connect(g);g.connect(master);s.loop=true;s.start(t);s.stop(t+4);
     if(crack){var c=noise(),cf=ac.createBiquadFilter(),cg=ac.createGain();cf.type='highpass';cf.frequency.value=1400;env(cg,t,0.004,vol*0.7,0.12);c.connect(cf);cf.connect(cg);cg.connect(master);c.start(t,0.3,0.2);}};
   o.hoot=function(vol,at){[[0,0.34,392],[0.52,0.2,392],[0.74,0.5,370]].forEach(function(n){var os=ac.createOscillator(),f=ac.createBiquadFilter(),g=ac.createGain(),t=T(at)+n[0];
       os.type='sine';os.frequency.setValueAtTime(n[2],t);os.frequency.exponentialRampToValueAtTime(n[2]*0.93,t+n[1]);f.type='lowpass';f.frequency.value=900;
-      g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.05);g.gain.setValueAtTime(vol,t+n[1]*0.6);g.gain.exponentialRampToValueAtTime(0.0001,t+n[1]+0.08);
+      g.gain.value=0.0001;g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.05);g.gain.setValueAtTime(vol,t+n[1]*0.6);g.gain.exponentialRampToValueAtTime(0.0001,t+n[1]+0.08);
       os.connect(f);f.connect(g);g.connect(master);os.start(t);os.stop(t+n[1]+0.12);});};
   o.tick=function(freq,vol){var os=ac.createOscillator(),g=ac.createGain(),t=T(0);os.type='triangle';os.frequency.value=freq;env(g,t,0.002,vol,0.05);os.connect(g);g.connect(master);os.start(t);os.stop(t+0.07);};
   o.cricket=function(vol){for(var k=0;k<3;k++){var os=ac.createOscillator(),g=ac.createGain(),t=T(k*0.07);os.frequency.value=4300+Math.random()*200;env(g,t,0.004,vol,0.035);os.connect(g);g.connect(master);os.start(t);os.stop(t+0.05);}};

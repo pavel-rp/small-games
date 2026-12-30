@@ -668,7 +668,7 @@ function wire(ctx) {
 let REC = null;
 const ct = () => REC ? now() / 1000 : AC ? AC.currentTime : 0;
 const rec = (name, t, args) => { if (!REC) return false; if (!S.mute) REC.push([name, Math.max(t || 0, ct()), args]); return true; };
-function env(gn, t, a, peak, d) { gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(peak, t + a); gn.gain.exponentialRampToValueAtTime(0.0001, t + a + d); }
+function env(gn, t, a, peak, d) { gn.gain.value = 0.0001; gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(peak, t + a); gn.gain.exponentialRampToValueAtTime(0.0001, t + a + d); }
 const PENT = [0, 2, 4, 7, 9];
 function pitch(h) { const p = L.holes[h], i = p[0] + (L.h - 1 - p[1]) * 2; return 196 * Math.pow(2, (PENT[((i % 5) + 5) % 5] + 12 * Math.floor(i / 5)) / 12); }
 // the needle going through taut cloth: a soft drum tap with a pitch; bright on the side you see, dull on the other
@@ -688,7 +688,7 @@ function zip(t, dur, bright, down) {
   const n = a.createBufferSource(), f = a.createBiquadFilter(), gn = a.createGain(); n.buffer = noise; f.type = 'bandpass'; f.Q.value = bright ? 3 : 2;
   const lo = bright ? 1300 : 380, hi = bright ? 3600 : 800;
   f.frequency.setValueAtTime(down ? hi : lo, t); f.frequency.exponentialRampToValueAtTime(down ? lo : hi, t + dur);
-  gn.gain.setValueAtTime(0.0001, t); gn.gain.linearRampToValueAtTime(bright ? 0.16 : 0.11, t + dur * 0.3); gn.gain.linearRampToValueAtTime(0.0001, t + dur);
+  gn.gain.value = 0.0001; gn.gain.setValueAtTime(0.0001, t); gn.gain.linearRampToValueAtTime(bright ? 0.16 : 0.11, t + dur * 0.3); gn.gain.linearRampToValueAtTime(0.0001, t + dur);
   n.connect(f); f.connect(gn); gn.connect(master); n.start(t, 0.3, dur + 0.05);
 }
 // a stitch that lies where none is wanted: a slack string
@@ -705,7 +705,7 @@ function whoosh(at) {
   const a = audio(); if (!a) return; const t = Math.max(at || 0, a.currentTime);
   const n = a.createBufferSource(), f = a.createBiquadFilter(), gn = a.createGain(); n.buffer = noise; f.type = 'lowpass';
   f.frequency.setValueAtTime(260, t); f.frequency.exponentialRampToValueAtTime(1500, t + 0.28); f.frequency.exponentialRampToValueAtTime(220, t + 0.6);
-  gn.gain.setValueAtTime(0.0001, t); gn.gain.linearRampToValueAtTime(0.3, t + 0.26); gn.gain.linearRampToValueAtTime(0.0001, t + 0.62);
+  gn.gain.value = 0.0001; gn.gain.setValueAtTime(0.0001, t); gn.gain.linearRampToValueAtTime(0.3, t + 0.26); gn.gain.linearRampToValueAtTime(0.0001, t + 0.62);
   n.connect(f); f.connect(gn); gn.connect(master); n.start(t, 0, 0.7);
   const o = a.createOscillator(), g2 = a.createGain(); o.frequency.setValueAtTime(90, t + 0.3); o.frequency.exponentialRampToValueAtTime(52, t + 0.55); env(g2, t + 0.3, 0.01, 0.25, 0.25); o.connect(g2); g2.connect(master); o.start(t + 0.3); o.stop(t + 0.7);
 }
