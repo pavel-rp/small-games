@@ -1114,11 +1114,14 @@ function hit(wx, wy, s = 1) { // s: how narrow the cloth is drawn while it turns
 let ptr = { x: 0, y: 0, in: false, down: null, px: 0, py: 0, moved: false }, kc = -1, kbd = false;
 function world(e) { const r = cv.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top; return [viewX(x), y]; }
 const scr = e => e.clientX - cv.getBoundingClientRect().left;
+// One finger at a time: while one holds something, the others are not there. (A finger whose hold the browser has dropped holds nothing any more.)
+const second = e => ptr.down && ptr.id !== e.pointerId && cv.hasPointerCapture(ptr.id);
 cv.addEventListener('pointerdown', e => {
+  if (second(e)) { e.preventDefault(); return; } letGo(true);
   hideCard();
   if (e.button > 0) return; kbd = held = false;
   try { cv.setPointerCapture(e.pointerId); cv.focus({ preventScroll: true }); } catch (er) {}
-  const [x, y] = world(e); ptr.x = x; ptr.y = y; ptr.in = true; ptr.px = ptr.qx = scr(e); ptr.py = y; ptr.down = { ...(hitSeen(ptr.px, y) || { k: 'none' }) }; ptr.moved = false; e.preventDefault();
+  const [x, y] = world(e); ptr.x = x; ptr.y = y; ptr.in = true; ptr.px = ptr.qx = scr(e); ptr.py = y; ptr.down = { ...(hitSeen(ptr.px, y) || { k: 'none' }) }; ptr.moved = false; ptr.id = e.pointerId; e.preventDefault();
   const k = ptr.down.k; ptr.on = L; ptr.up = turning() ? (early() ? own.v : drawn.v) : view; ptr.auto = looking(); ptr.turn = turning() || ptr.auto; ptr.show = !!show; if (!show && k !== 'snd' && k !== 'none') putOff();
   if (ptr.turn && !bk && k !== 'snd' && (!show || (nextUp() && k === 'hole'))) {
     if (fold) lastAct = now();
@@ -1129,6 +1132,7 @@ cv.addEventListener('pointerdown', e => {
   if (ptr.down.k === 'flip' && (W - x) + (H - y) < ctl().corner * 1.45 && !lock && !flip && !fold && !show && mode !== 'name' && mode !== 'res') { selfFrom = null; flip = { pull: true, held: true, a: 0, swapped: false, gx: scr(e), moved: false }; ptr.down = { k: 'pull' }; }
 });
 cv.addEventListener('pointermove', e => {
+  if (second(e)) return;
   const [x, y] = world(e); ptr.x = x; ptr.y = y; ptr.in = true; ptr.qx = scr(e);
   if (ptr.down && Math.hypot(ptr.qx - ptr.px, y - ptr.py) > 8) ptr.moved = true;
   if (flip && flip.pull && flip.held) pulled(scr(e));
@@ -1140,10 +1144,11 @@ function letGo(cancel) { // the corner is let go: pulled far enough, the cloth g
   const go = !cancel && f.a > 0.55; f.held = false; f.a0 = f.a; f.a1 = go ? Math.PI : 0; f.t0 = now(); f.dur = 140 + 360 * Math.abs(f.a1 - f.a0) / Math.PI; if (go) whoosh();
   return true;
 }
-cv.addEventListener('pointerleave', () => { ptr.in = false; });
-cv.addEventListener('pointercancel', () => { letGo(true); ptr.down = null; ptr.in = false; });
+cv.addEventListener('pointerleave', e => { if (!second(e)) ptr.in = false; });
+['pointercancel', 'lostpointercapture'].forEach(n => cv.addEventListener(n, e => { if (!ptr.down || ptr.id !== e.pointerId) return; letGo(true); ptr.down = null; ptr.in = false; })); // (after an ordinary pointerup nothing is down any more)
 cv.addEventListener('pointerup', e => {
   wake(); // the first touch wakes the sound here
+  if (second(e)) return;
   const d = ptr.down; ptr.down = null; if (e.pointerType !== 'mouse') ptr.in = false; if (!d) return;
   if (d.k === 'pull') { if (mode === 'end' && !(bk && bk.seen)) stay(); letGo(false); return; } // (taken hold of while the cloth shows its back by itself, it is only turned home sooner)
   // Pressed, or let go, while the cloth turned: what was seen under the finger at the press counts, unless the finger has gone somewhere else since

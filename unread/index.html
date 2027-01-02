@@ -133,7 +133,7 @@ body.pre #mute{display:none}
 #end b.l{color:#fff;text-shadow:0 0 .5em rgba(255,255,255,.9),0 0 .1em rgba(120,80,40,.7)}
 #end .q{color:rgba(34,28,54,.92)}
 #end .fin{margin-top:2.2em;font-style:italic;font-size:2em;color:#2a2340}
-#again{margin-top:.6em;border-bottom:1px solid rgba(42,35,64,.5);color:#2a2340}
+#again{margin-top:.6em;scroll-margin-bottom:1em;border-bottom:1px solid rgba(42,35,64,.5);color:#2a2340}
 #end small{display:block;margin-top:3.2em;font-size:.6em;letter-spacing:.04em;color:rgba(42,35,64,.6)}
 #end p, #end .fin, #again, #end small{opacity:0;transition:opacity 1.6s}
 #end.show p, #end.show .fin, #end.show #again, #end.show small{opacity:1}
@@ -384,6 +384,9 @@ function stage(dark){
 function fresh(){return {v:7,les:0,lesT:-99,bell:{},gone:[],caught:0,held:0,fw:{st:0,id:0,line:0},hr:false,rd:{},left:{},stare:0,hog:{line:5,t:7,d:1},owl:{line:14,t:16},lostAt:[],pro:0,phase:1,t:0,tTurn:-1,wolves:[],lambs:[],inFold:FLOCK,lost:0,wool:{},sight:0,ext:false,ended:false,nid:1,spawnCd:0,scrolled:false,idle:0,quiet:0};}
 function store(k,v){try{if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
 function load(k){try{var s=localStorage.getItem(k);return s?JSON.parse(s):null;}catch(e){return null;}}
+// a saved night that is not whole cannot be read on: it counts as none
+function like(a,f){if(a===null||typeof a!==typeof f||Array.isArray(a)!==Array.isArray(f))return false;for(var k in f)if(typeof f==='object'&&!like(a[k],f[k]))return false;return true;}
+function saved(){var s=load('unread.save');return like(s,fresh())&&s.v===7&&!s.ended&&s.lambs.concat(s.wolves,s.gone).every(function(x){return x&&typeof x==='object';})?s:null;}
 
 /* ------------------------------------------------------------------ build the page */
 function build(){
@@ -1077,7 +1080,7 @@ function stepSeq(dt){
     a=t<5.5?0:t<8?(t-5.5)/2.5:t<8.8?1:Math.max(0,1-(t-8.8)/2.6);
     flashEl.style.background='#fff3d6';flashEl.style.opacity=a.toFixed(3);
     if(t>=8&&!seq.c){seq.c=1;blind=true;showEnd();}
-    if(t>=9&&!seq.d){seq.d=1;endEl.classList.add('show');}
+    if(t>=9&&!seq.d){seq.d=1;endEl.classList.add('show');setTimeout(function(){var b=$('again');if(mode==='end'&&b&&!endEl.scrollTop)b.scrollIntoView({block:'nearest',behavior:still.matches?'auto':'smooth'});},8600);}   // in a small window the button comes into view when it appears, unless the reader has moved the page
     if(t>=11.5){seq=null;flashEl.style.opacity=0;}
   }
 }
@@ -1184,12 +1187,13 @@ function drawSky(time){
 function begin(resume,how){
   if(mode==='play')return;
   var base=proOn?cover.offsetTop:0,y0=how?sc.scrollTop:base;   // base: where the title page stands
-  var bb=$('begin'),fb=$('fresh');bb.disabled=true;fb.disabled=true;try{bb.blur();fb.blur();}catch(e){}
+  var bb=$('begin'),fb=$('fresh');bb.disabled=true;fb.disabled=true;$('opening').disabled=true;cover.inert=true;try{bb.blur();fb.blur();}catch(e){}   // while one reads, no key reaches the title page
+ 
   document.body.classList.remove('pre','lock');document.body.classList.add('play');
   if(how!=='hand'&&how!=='on'||(navigator.userActivation&&navigator.userActivation.hasBeenActive))initSound();   // a wheel turn or a swipe is not a press yet: the sound starts with the first that is (a lifted finger, a click, a key)
   soundSign();
-  var sv=resume&&!proOn?load('unread.save'):null;
-  S=(sv&&sv.v===7&&!sv.ended)?sv:fresh();
+  var sv=resume&&!proOn?saved():null;
+  S=sv||fresh();
   if(S.caught>0)gateOff();   // saved progress from after the first rescue
   var k;for(k=0;k<S.wolves.length;k++){S.wolves[k].saw=false;S.wolves[k].sawT=0;S.wolves[k].tk='';}
   for(k=0;k<S.lambs.length;k++){S.lambs[k].saw=false;S.lambs[k].sawT=0;}
@@ -1256,11 +1260,11 @@ function press(){if(proOn){begin(true,'key');if(ROOM)goal=ROOM;}else begin(true)
 function restart(){store('unread.save',null);flashEl.style.opacity=0;bolt(-1);mode='cover';begin(false);}
 function boot(){
   try{if('scrollRestoration' in history)history.scrollRestoration='manual';}catch(e){}
-  var sv=load('unread.save'),last=load('unread.last');gateDone=!!load('unread.gate');
-  var been=!!(window.__title||load('unread.seen')||(sv&&sv.v===7&&!sv.ended&&sv.t>3)||(last&&typeof last.home==='number'));
+  var sv=saved(),last=load('unread.last');if(last&&!NUM[last.home])last=null;gateDone=!!load('unread.gate');
+  var been=!!(window.__title||load('unread.seen')||(sv&&sv.t>3)||(last&&typeof last.home==='number'));
   S=fresh();setPro(!been);build();applyExt();layout();render(true);sizeSky();
   $('opening').hidden=!been;
-  if(sv&&sv.v===7&&!sv.ended&&sv.t>3){$('begin').textContent='Go on reading';$('fresh').hidden=false;}
+  if(sv&&sv.t>3){$('begin').textContent='Go on reading';$('fresh').hidden=false;}
   if(last&&typeof last.home==='number'){var L=$('last');L.hidden=false;L.textContent='Last night, '+NUM[last.home].toLowerCase()+' of seven came home.';}
   $('begin').addEventListener('click',function(){begin(true);});
   $('fresh').addEventListener('click',function(){store('unread.save',null);begin(false);});
